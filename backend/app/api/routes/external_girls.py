@@ -7,6 +7,7 @@ and Tais reach and support them via phone calls instead of house visits.
 
 from datetime import date, timedelta
 import re
+import unicodedata
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -54,6 +55,45 @@ async def recompute_call_summary(db, girl_id):
             "last_caller_name": None,
         }
     await db[c.EXTERNAL_GIRLS].update_one({"_id": gid}, {"$set": {"call_summary": summary, "updated_at": now}})
+
+
+
+# ---------------------------------------------------------------- Duplicate check
+
+# Spellings that differ only in long/short vowels, nasal marks or similar letters count as the same name.
+_SAME_SOUND = str.maketrans({"ी": "ि", "ू": "ु", "ण": "न", "ळ": "ल", "ष": "श", "ॉ": "ा", "ॅ": "", "ं": "", "ँ": "", "़": "", "्": "", "ः": ""})
+
+
+def _key(text: str | None) -> str:
+    """Name or place reduced for comparing: case, spacing, punctuation and spelling variants ignored."""
+    s = unicodedata.normalize("NFC", text or "").replace("\u200c", "").replace("\u200d", "").lower()
+    s = re.sub(r"[\s.,()\-/]+", "", s)
+    return s.translate(_SAME_SOUND)
+
+
+def _phone10(phone: str | None) -> str | None:
+    digits = re.sub(r"\D", "", phone or "")
+    return digits[-10:] if len(digits) >= 10 else None
+
+
+async def _ensure_not_duplicate(db, name: str | None, location: str | None, phone: str | None, exclude_id=None) -> None:
+    """Refuse a girl who is already on the list: same name and the same village or phone
+    (or no village given on one of the two)."""
+    name_k = _key(name)
+    if not name_k:
+        return
+    loc_k, ph = _key(location), _phone10(phone)
+    query: dict = {"is_deleted": {"$ne": True}}
+    if exclude_id is not None:
+        query["_id"] = {"$ne": exclude_id}
+    async for g in db[c.EXTERNAL_GIRLS].find(query, {"name": 1, "location": 1, "phone": 1}):
+        if _key(g.get("name")) != name_k:
+            continue
+        other_loc, other_ph = _key(g.get("location")), _phone10(g.get("phone"))
+        if (ph and other_ph == ph) or not loc_k or not other_loc or loc_k == other_loc:
+            place = g.get("location") or g.get("phone") or "-"
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, f"{g['name']} is already in the external girls list ({place})")
 
 
 # ---------------------------------------------------------------- External Girls
@@ -114,6 +154,7 @@ async def create_external_girl(
     check_not_read_only(user)
     now = utcnow()
     data = body.model_dump()
+    await _ensure_not_duplicate(db, data.get("name"), data.get("location"), data.get("phone"))
     if not data.get("name_en") and data.get("name"):
         data["name_en"] = to_latin(data["name"])
 
@@ -178,6 +219,9 @@ async def update_external_girl(
     if not updates:
         return serialize(before)
 
+    if {"name", "location", "phone"} & updates.keys():
+        merged = {**before, **updates}
+        await _ensure_not_duplicate(db, merged.get("name"), merged.get("location"), merged.get("phone"), before["_id"])
     if "dob" in updates:
         updates["dob"] = to_dt(updates["dob"]) if updates["dob"] else None
     if "name" in updates and not updates.get("name_en"):

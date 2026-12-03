@@ -145,3 +145,23 @@ def test_activity_types_crud(client, admin):
     back = ok(client.post(f"{API}/config/lookups", headers=admin, json={
         "type": "activity_type", "code": code, "label": "Sports day"}), 201)
     assert back["id"] == made["id"] and back["is_active"] is True
+
+
+def test_external_girl_duplicates_are_refused(client, admin):
+    tag = uuid.uuid4().hex[:6]
+    name = f"सीमा राम पाटील {tag}"
+    first = ok(client.post(f"{API}/external-girls", headers=admin, json={"name": name, "location": "पुणे", "phone": "9876500001"}), 201)
+
+    # Same girl typed with other vowel lengths, spacing or a different village spelling case: refused.
+    same = client.post(f"{API}/external-girls", headers=admin, json={"name": f"सिमा  राम पाटिल {tag}", "location": "पुणे "})
+    assert same.status_code == 409 and "already in the external girls list" in same.json()["detail"]
+    # Same phone, other village: refused.
+    assert client.post(f"{API}/external-girls", headers=admin,
+                       json={"name": name, "location": "नाशिक", "phone": "+91 98765 00001"}).status_code == 409
+
+    # Same name in another village with another phone is a different girl.
+    other = ok(client.post(f"{API}/external-girls", headers=admin, json={"name": name, "location": "नाशिक", "phone": "9876500002"}), 201)
+
+    # Editing one into a copy of the other is refused; editing her own details is fine.
+    assert client.patch(f"{API}/external-girls/{other['id']}", headers=admin, json={"location": "पुणे"}).status_code == 409
+    ok(client.patch(f"{API}/external-girls/{first['id']}", headers=admin, json={"location": "पुणे शहर", "notes": "x"}))

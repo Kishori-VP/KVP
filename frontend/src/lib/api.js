@@ -84,17 +84,28 @@ api.interceptors.response.use(
   },
 )
 
-/** Human-readable message from a FastAPI error response. */
+/** Server messages that carry names: [pattern, translation key, names of the captured parts]. */
+const SERVER_MESSAGES = [
+  [/^Taluka (.+) already exists in (.+) district$/, 'Taluka {name} already exists in {district} district', ['name', 'district']],
+  [/^(.+) is already in the external girls list \((.*)\)$/, '{name} is already in the external girls list ({place})', ['name', 'place']],
+]
+
+/** Human-readable message from a FastAPI error response, in the chosen language when a translation exists. */
 export function errorMessage(err) {
   const detail = err?.response?.data?.detail
   if (!detail && err?.response?.status === 413) return t('The file is too large to upload (limit 4 MB). Please choose a smaller file.')
   if (!detail) return err?.message || t('Something went wrong')
 
   const cleanMsg = (msg) => {
-    if (typeof msg === 'string' && msg.includes("String should match pattern '^[6-9]")) {
-      return 'Mobile number must be a valid 10-digit number starting with 6, 7, 8, or 9'
+    if (typeof msg !== 'string') return msg
+    if (msg.includes("String should match pattern '^[6-9]")) {
+      return t('Mobile number must be a valid 10-digit number starting with 6, 7, 8, or 9')
     }
-    return msg
+    for (const [pattern, key, names] of SERVER_MESSAGES) {
+      const m = msg.match(pattern)
+      if (m) return t(key, Object.fromEntries(names.map((n, i) => [n, m[i + 1]])))
+    }
+    return t(msg)
   }
 
   if (typeof detail === 'string') return cleanMsg(detail)
