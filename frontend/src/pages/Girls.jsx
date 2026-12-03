@@ -7,7 +7,7 @@ import { AADHAAR_SIDES, uploadAadhaar } from '../lib/aadhaar'
 import api, { errorMessage } from '../lib/api'
 import { fmtDate, humanize } from '../lib/format'
 import { useFetch } from '../lib/hooks'
-import { useAuth } from '../lib/auth'
+import { isFieldWorker, useAuth } from '../lib/auth'
 import { casteLabel, categoryLabel, locale, localName, t } from '../lib/i18n'
 
 /** File picker with a thumbnail preview, used for each side of the Aadhaar card. */
@@ -176,7 +176,7 @@ function visibleColumns(rows, columns) {
 export default function Girls() {
   const nav = useNavigate()
   const { user } = useAuth()
-  const canCreate = user?.role === 'volunteer' || user?.role === 'super_admin' || user?.role === 'stakeholder'
+  const canCreate = isFieldWorker(user) || user?.role === 'super_admin' || user?.role === 'stakeholder'
   const [filters, setFilters] = useState(() => user?.role === 'volunteer' ? { ...EMPTY, village_id: user.village_id || '' } : EMPTY)
   const [page, setPage] = useState(1)
   const [creating, setCreating] = useState(false)

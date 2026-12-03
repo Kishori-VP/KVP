@@ -7,7 +7,7 @@ from pydantic import TypeAdapter, ValidationError
 from pymongo.errors import DuplicateKeyError
 
 from app.core import crypto
-from app.core.deps import CurrentUser, Db, Stakeholder
+from app.core.deps import CurrentUser, Db, Stakeholder, SuperAdmin
 from app.core.permissions import ACTIONS, RESOURCES, STAKEHOLDER_ONLY, full_matrix
 from app.db import collections as c
 from app.schemas.config import SETTING_SCHEMAS, EntityRules, LookupCreate, LookupUpdate, ProviderConfigUpsert
@@ -29,7 +29,7 @@ async def lookup_types(_: CurrentUser):
 
 @router.get("/lookups")
 async def list_lookups(db: Db, _: CurrentUser, type: str | None = None, include_inactive: bool = False):
-    query: dict = {}
+    query: dict = {"is_deleted": {"$ne": True}}
     if type:
         query["type"] = type
     if not include_inactive:
@@ -51,12 +51,25 @@ def _check_lookup_attributes(lookup_type: str, attributes: dict):
 
 
 @router.post("/lookups", status_code=status.HTTP_201_CREATED)
-async def create_lookup(body: LookupCreate, db: Db, actor: Stakeholder):
+async def create_lookup(body: LookupCreate, db: Db, actor: SuperAdmin):
     if body.type not in LOOKUP_TYPES:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown lookup type. Use one of {list(LOOKUP_TYPES)}")
     _check_lookup_attributes(body.type, body.attributes)
     now = utcnow()
-    doc = {**body.model_dump(), "is_system": False, "created_at": now, "updated_at": now}
+    data = body.model_dump()
+    data["label"] = data["label"].strip()
+    if not data["label"]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Label is required")
+    # A deleted entry keeps its code (old records still point at it); adding the same code again brings it back.
+    deleted = await db[c.LOOKUPS].find_one({"type": body.type, "code": body.code, "is_deleted": True})
+    if deleted:
+        await db[c.LOOKUPS].update_one(
+            {"_id": deleted["_id"]},
+            {"$set": {**data, "is_deleted": False, "updated_at": now}, "$unset": {"deleted_at": "", "deleted_by": ""}},
+        )
+        await audit.log(db, actor, "config_change", "lookup", deleted["_id"], f"Restored {body.type} '{body.code}'")
+        return serialize(await db[c.LOOKUPS].find_one({"_id": deleted["_id"]}))
+    doc = {**data, "is_system": False, "created_at": now, "updated_at": now}
     try:
         res = await db[c.LOOKUPS].insert_one(doc)
     except DuplicateKeyError:
@@ -66,11 +79,15 @@ async def create_lookup(body: LookupCreate, db: Db, actor: Stakeholder):
 
 
 @router.patch("/lookups/{lookup_id}")
-async def update_lookup(lookup_id: str, body: LookupUpdate, db: Db, actor: Stakeholder):
-    before = await get_or_404(db[c.LOOKUPS], lookup_id, "Lookup")
+async def update_lookup(lookup_id: str, body: LookupUpdate, db: Db, actor: SuperAdmin):
+    before = await get_or_404(db[c.LOOKUPS], lookup_id, "Lookup", {"is_deleted": {"$ne": True}})
     updates = body.model_dump(exclude_unset=True)
     if "attributes" in updates:
         _check_lookup_attributes(before["type"], updates["attributes"])
+    if "label" in updates:
+        updates["label"] = (updates["label"] or "").strip()
+        if not updates["label"]:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Label is required")
     if not updates:
         return serialize(before)
     updates["updated_at"] = utcnow()
@@ -79,6 +96,17 @@ async def update_lookup(lookup_id: str, body: LookupUpdate, db: Db, actor: Stake
     await audit.log(db, actor, "config_change", "lookup", before["_id"],
                     f"Updated {before['type']} '{before['code']}'", diff(before, after))
     return serialize(after)
+
+
+@router.delete("/lookups/{lookup_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_lookup(lookup_id: str, db: Db, actor: SuperAdmin):
+    """Remove an entry from its list. It is kept (hidden) so records that already use it still show it."""
+    before = await get_or_404(db[c.LOOKUPS], lookup_id, "Lookup", {"is_deleted": {"$ne": True}})
+    await db[c.LOOKUPS].update_one(
+        {"_id": before["_id"]},
+        {"$set": {"is_deleted": True, "is_active": False, "deleted_at": utcnow(), "deleted_by": actor["_id"]}},
+    )
+    await audit.log(db, actor, "delete", "lookup", before["_id"], f"Deleted {before['type']} '{before['code']}'")
 
 
 # ---------------------------------------------------------------- settings

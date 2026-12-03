@@ -6,6 +6,7 @@ Run: python -m app.seed.defaults
 
 import asyncio
 
+from pymongo import UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.db import collections as c
@@ -44,6 +45,9 @@ DEFAULT_LOOKUPS: dict[str, list[tuple[str, str, str | None, dict]]] = {
         ("awareness_session", "Awareness session", "जनजागृती सत्र", {}),
         ("stakeholder_meeting", "Stakeholder meeting", "स्टेक होल्डर मिटिंग", {}),
         ("other_work", "Other work", "इतर काम", {}),
+        ("activity_1", "Activity 1", "ऍक्टिव्हिटी 1", {}),
+        ("activity_2", "Activity 2", "ऍक्टिव्हिटी 2", {}),
+        ("activity_3", "Activity 3", "ऍक्टिव्हिटी 3", {}),
     ],
     "case_category": [
         ("child_marriage_risk", "Child marriage risk", "बालविवाह धोका", {}),
@@ -109,6 +113,29 @@ async def seed_lookups(db: AsyncDatabase) -> int:
             )
             created += 1 if res.upserted_id else 0
     return created
+
+
+# Entries added after the first deployment. They are inserted at app start-up (one round trip) so existing
+# databases get them without a manual seed run; a Super Admin who later edits or deletes one keeps that
+# change, because only missing entries are inserted and a deleted entry is kept as a hidden record.
+STARTUP_LOOKUPS: dict[str, tuple[str, ...]] = {"activity_type": ("activity_1", "activity_2", "activity_3")}
+
+
+async def ensure_startup_lookups(db: AsyncDatabase) -> None:
+    now = utcnow()
+    ops = []
+    for type_, codes in STARTUP_LOOKUPS.items():
+        for order, (code, label, label_mr, attrs) in enumerate(DEFAULT_LOOKUPS[type_]):
+            if code in codes:
+                ops.append(UpdateOne(
+                    {"type": type_, "code": code},
+                    {"$setOnInsert": {"type": type_, "code": code, "label": label, "label_mr": label_mr,
+                                      "attributes": attrs, "order": order, "is_active": True, "is_system": True,
+                                      "description": None, "created_at": now, "updated_at": now}},
+                    upsert=True,
+                ))
+    if ops:
+        await db[c.LOOKUPS].bulk_write(ops, ordered=False)
 
 
 async def main() -> None:

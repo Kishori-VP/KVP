@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pymongo.errors import DuplicateKeyError
 
-from app.core.deps import Db, Pagination, Stakeholder, ADMIN_ROLES, require_permission, user_village_ids, village_scope, narrow_to_village
+from app.core.deps import Db, Pagination, Stakeholder, ADMIN_ROLES, is_field_worker, require_permission, user_village_ids, village_scope, narrow_to_village
 from app.core.permissions import Role
 from app.db import collections as c
 from app.schemas.beneficiaries import ActivityReportCreate, ActivityReportUpdate, ApprovalDecision, HomeVisitCreate, HomeVisitUpdate
@@ -34,9 +34,9 @@ def _is_field_admin(person: dict) -> bool:
 
 
 async def _volunteer(db, volunteer_id, user: dict, allow_admins: bool = False) -> dict:
-    roles = [Role.VOLUNTEER.value, *FIELD_ADMIN_ROLES] if allow_admins else [Role.VOLUNTEER.value]
-    vol = await db[c.USERS].find_one({"_id": oid(volunteer_id), "role": {"$in": roles}})
-    if not vol:
+    vol = await db[c.USERS].find_one({"_id": oid(volunteer_id)})
+    # Volunteers and admins who kept their villages (field_worker) always; other admins only where allowed.
+    if not vol or not (is_field_worker(vol) or (allow_admins and _is_field_admin(vol))):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Volunteer not found")
     if not _is_field_admin(vol) and not user_village_ids(vol):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Volunteer has no assigned village")

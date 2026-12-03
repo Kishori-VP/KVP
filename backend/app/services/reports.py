@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from fastapi import HTTPException, status
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.core.deps import field_workers
 from app.db import collections as c
 from app.services import activity, metrics
 from app.services.beneficiaries import OPEN_CASE_STATUSES
@@ -99,7 +100,7 @@ async def programme_summary(db, start, end, period, scope):
         {"label": "Girls registered", "value": girls},
         {"label": "Villages", "value": len(vids)},
         {"label": "Kishori Groups", "value": await db[c.GROUPS].count_documents({"village_id": {"$in": vids}, "group_type": "kishori", "is_active": True})},
-        {"label": "Active volunteers", "value": await db[c.USERS].count_documents({"village_ids": {"$in": vids}, "role": "volunteer", "is_active": True})},
+        {"label": "Active volunteers", "value": await db[c.USERS].count_documents(field_workers({"village_ids": {"$in": vids}, "is_active": True}))},
         {"label": "Events planned in period", "value": await db[c.EVENTS].count_documents({"village_id": {"$in": vids}, "planned": True, "start_at": {"$gte": ls, "$lt": le}})},
         {"label": "Open cases (now)", "value": await db[c.CASES].count_documents({"village_id": {"$in": vids}, "status": {"$in": OPEN_CASE_STATUSES}})},
     ]
@@ -160,7 +161,7 @@ def _villages_label(u: dict, names: dict) -> str | None:
 
 async def volunteer_wise(db, start, end, period, scope):
     vids = [v["_id"] for v in scope["villages"]]
-    vols = await db[c.USERS].find({"role": "volunteer", "is_active": True, "village_ids": {"$in": vids}}).sort("name", 1).to_list()
+    vols = await db[c.USERS].find(field_workers({"is_active": True, "village_ids": {"$in": vids}})).sort("name", 1).to_list()
     vnames = {v["_id"]: v["name"] for v in scope["villages"]}
     upto = min(end, today_local())
     rows = []

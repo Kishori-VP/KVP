@@ -1,6 +1,7 @@
 import re
 from datetime import UTC, date, datetime, time, timedelta
 
+from app.core.deps import field_workers
 from app.db import collections as c
 from app.services.app_settings import get_setting
 from app.services.messaging import normalize_phone, send_sms
@@ -152,7 +153,7 @@ async def monthly_planner_rows(db, year: int, month: int) -> list[dict]:
     village_ids = {g.get("village_id") for g in groups}
     villages = {v["_id"]: v for v in await db[c.VILLAGES].find({"_id": {"$in": list(village_ids)}},
                                                                 {"name": 1, "name_mr": 1}).to_list()}
-    volunteers = await db[c.USERS].find({"role": "volunteer", "is_active": True},
+    volunteers = await db[c.USERS].find(field_workers({"is_active": True}),
                                         {"name": 1, "group_ids": 1, "village_ids": 1}).to_list()
     vol_names = {v["_id"]: v.get("name") for v in volunteers}
     vol_by_group, vol_by_village = {}, {}

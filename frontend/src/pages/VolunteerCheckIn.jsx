@@ -4,7 +4,7 @@ import { Button, Card, ErrorBox, PageHeader, Spinner } from '../components/ui'
 import NoteCamModal from '../components/NoteCamModal'
 import api from '../lib/api'
 import { fmtCountdown, useCheckoutCountdown } from '../lib/attendance'
-import { useAuth } from '../lib/auth'
+import { isFieldWorker, useAuth } from '../lib/auth'
 import { fmtDate } from '../lib/format'
 import { useFetch } from '../lib/hooks'
 import { t } from '../lib/i18n'
@@ -52,7 +52,8 @@ function PunchCard({ label, time, photo, gps }) {
  */
 export default function VolunteerCheckIn({ embedded = false }) {
   const { user } = useAuth()
-  const isVolunteer = user?.role === 'volunteer'
+  // Volunteers, and admins who kept their villages, check in for one of their own villages.
+  const isVolunteer = isFieldWorker(user)
   const [selectedVillageId, setSelectedVillageId] = useState('')
   const [noteCamOpen, setNoteCamOpen] = useState(false)
   const [noteCamAction, setNoteCamAction] = useState('CHECK-IN')

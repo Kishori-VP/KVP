@@ -26,7 +26,7 @@ import {
 import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import logo from '../assets/SEDT_logo.png'
-import { MEDIA_ROLES, useAuth } from '../lib/auth'
+import { MEDIA_ROLES, isFieldWorker, useAuth } from '../lib/auth'
 import { humanize } from '../lib/format'
 import { useFetch } from '../lib/hooks'
 import { LANGUAGES, t, useLang } from '../lib/i18n'
@@ -103,6 +103,15 @@ const VOLUNTEER_NAV = [
   },
 ]
 
+// Admins who kept their villages also get their own volunteer pages.
+const MY_FIELD_WORK_NAV = {
+  section: 'My field work',
+  items: [
+    { to: '/my/field', label: 'My visits & daily reports', icon: ClipboardList },
+    { to: '/my/reports', label: 'My report', icon: BarChart3 },
+  ],
+}
+
 function Sidebar({ onNavigate, unread = 0, navItems, roleLabel }) {
   return (
     <nav className="flex h-full flex-col overflow-y-auto px-3 py-4 text-white">
@@ -171,7 +180,8 @@ function Sidebar({ onNavigate, unread = 0, navItems, roleLabel }) {
 export default function Layout() {
   const { user, logout } = useAuth()
   const { lang, setLang } = useLang()
-  const navItems = (user?.role === 'volunteer' ? VOLUNTEER_NAV : NAV)
+  const fieldAdmin = user?.role !== 'volunteer' && isFieldWorker(user)
+  const navItems = (user?.role === 'volunteer' ? VOLUNTEER_NAV : fieldAdmin ? [NAV[0], MY_FIELD_WORK_NAV, ...NAV.slice(1)] : NAV)
     .map((g) => ({ ...g, items: g.items.filter((i) => !i.roles || i.roles.includes(user?.role)) }))
   const roleLabel =
     user?.role === 'volunteer'

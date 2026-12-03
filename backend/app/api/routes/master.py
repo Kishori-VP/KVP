@@ -7,7 +7,8 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pymongo.errors import DuplicateKeyError
 
 from app.core.deps import (
-    ADMIN_ROLES, CurrentUser, Db, Pagination, Stakeholder, bal_panchayat_scope, can_see_group_members, group_scope,
+    ADMIN_ROLES, CurrentUser, Db, Pagination, Stakeholder, bal_panchayat_scope, can_see_group_members, field_workers,
+    group_scope,
     user_village_ids, village_scope,
 )
 from app.core.permissions import Role
@@ -56,30 +57,70 @@ async def _update(db, coll: str, id_: str, label: str, updates: dict, actor: dic
 
 # ---------------------------------------------------------------- talukas
 
+def _same_name(value: str) -> dict:
+    """Case- and space-insensitive exact match, so "Selu" and " selu " are the same taluka."""
+    return {"$regex": rf"^\s*{re.escape(value.strip())}\s*$", "$options": "i"}
+
+
 @router.post("/talukas", status_code=status.HTTP_201_CREATED)
 async def create_taluka(body: TalukaCreate, db: Db, actor: Stakeholder):
     from app.core.deps import is_super_admin
     if not is_super_admin(actor):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only Super Admin can manage talukas")
+    data = body.model_dump()
+    for key in ("name", "name_mr", "district", "district_mr", "state"):
+        if isinstance(data.get(key), str):
+            data[key] = data[key].strip() or None
+    if not data.get("name") or len(data["name"]) < 2:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Taluka name must have at least 2 letters")
+    if not data.get("district") or len(data["district"]) < 2:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "District must have at least 2 letters")
+    data["state"] = data.get("state") or "Maharashtra"
     now = utcnow()
-    doc = {**body.model_dump(), "code": await next_code(db, c.TALUKAS, {}), "created_at": now, "updated_at": now}
+    match = {"name": _same_name(data["name"]), "district": _same_name(data["district"])}
+
+    existing = await db[c.TALUKAS].find_one({**match, "is_deleted": {"$ne": True}})
+    if existing:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"Taluka {existing['name']} already exists in {existing['district']} district")
+
+    # A taluka that was deleted earlier is brought back (same number, so existing Girl IDs stay valid)
+    # instead of failing on the unique name + district index.
+    deleted = await db[c.TALUKAS].find_one({**match, "is_deleted": True})
+    if deleted:
+        restore = {**data, "is_deleted": False, "updated_at": now}
+        try:
+            await db[c.TALUKAS].update_one({"_id": deleted["_id"]},
+                                           {"$set": restore, "$unset": {"deleted_at": "", "deleted_by": ""}})
+        except DuplicateKeyError:
+            raise _conflict("Taluka")
+        await audit.log(db, actor, "create", "taluka", deleted["_id"], f"Restored deleted taluka {data['name']}")
+        return serialize(await db[c.TALUKAS].find_one({"_id": deleted["_id"]}))
+
+    doc = {**data, "code": await next_code(db, c.TALUKAS, {}), "created_at": now, "updated_at": now}
     try:
         res = await db[c.TALUKAS].insert_one(doc)
     except DuplicateKeyError:
         raise _conflict("Taluka")
-    await audit.log(db, actor, "create", "taluka", res.inserted_id, f"Created taluka {body.name}")
+    doc["_id"] = res.inserted_id
+    await audit.log(db, actor, "create", "taluka", res.inserted_id, f"Created taluka {data['name']}")
     return serialize(doc)
 
 
 @router.get("/talukas")
 async def list_talukas(db: Db, _: CurrentUser, district: str | None = None, include_inactive: bool = False):
-    query: dict = {} if include_inactive else {"is_active": True}
+    query: dict = {"is_deleted": {"$ne": True}}
+    if not include_inactive:
+        query["is_active"] = True
     if district:
         query["district"] = district
     talukas = await db[c.TALUKAS].find(query).sort("name", 1).to_list()
     counts = {
         d["_id"]: d["n"]
-        async for d in await db[c.VILLAGES].aggregate([{"$group": {"_id": "$taluka_id", "n": {"$sum": 1}}}])
+        async for d in await db[c.VILLAGES].aggregate([
+            {"$match": {"is_deleted": {"$ne": True}}},
+            {"$group": {"_id": "$taluka_id", "n": {"$sum": 1}}},
+        ])
     }
     return [{**serialize(t), "village_count": counts.get(t["_id"], 0)} for t in talukas]
 
@@ -88,7 +129,7 @@ async def list_talukas(db: Db, _: CurrentUser, district: str | None = None, incl
 async def list_districts(db: Db, _: CurrentUser):
     """District -> taluka hierarchy."""
     pipeline = [
-        {"$match": {"is_active": True}},
+        {"$match": {"is_active": True, "is_deleted": {"$ne": True}}},
         {"$sort": {"name": 1}},
         {"$group": {"_id": "$district", "talukas": {"$push": {"id": {"$toString": "$_id"}, "name": "$name",
                                                               "name_mr": "$name_mr"}}}},
@@ -129,7 +170,7 @@ async def create_village(body: VillageCreate, db: Db, actor: Stakeholder):
     from app.core.deps import is_super_admin
     if not is_super_admin(actor):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only Super Admin can manage villages")
-    taluka = await get_or_404(db[c.TALUKAS], body.taluka_id, "Taluka")
+    taluka = await get_or_404(db[c.TALUKAS], body.taluka_id, "Taluka", {"is_deleted": {"$ne": True}})
     now = utcnow()
     doc = {
         **body.model_dump(exclude={"taluka_id", "location"}),
@@ -178,7 +219,7 @@ async def list_villages(
     girls = await count_by(c.GIRLS, {"is_deleted": {"$ne": True}})
     groups = await count_by(c.GROUPS, {"group_type": "kishori", "is_active": True})
     vol_pipeline = [
-        {"$match": {"role": Role.VOLUNTEER.value, "is_active": True}},
+        {"$match": field_workers({"is_active": True})},
         {"$project": {"vids": {"$cond": [{"$gt": [{"$size": {"$ifNull": ["$village_ids", []]}}, 0]}, "$village_ids", ["$village_id"]]}}},
         {"$unwind": "$vids"},
         {"$match": {"vids": {"$in": ids}}},
@@ -231,7 +272,7 @@ async def get_village(village_id: str, db: Db, user: CurrentUser):
     groups = await db[c.GROUPS].find({"$or": [{"village_id": vid}, {"member_village_ids": vid}]}).sort(
         [("group_type", 1), ("name", 1)]).to_list()
     volunteers = await db[c.USERS].find(
-        {"$or": [{"village_ids": vid}, {"village_id": vid}], "role": Role.VOLUNTEER.value},
+        field_workers({"$or": [{"village_ids": vid}, {"village_id": vid}]}),
         {"name": 1, "phone": 1, "is_active": 1, "group_ids": 1}
     ).to_list()
     contacts = await db[c.CONTACTS].find({"village_id": vid, "is_active": True}).to_list()
@@ -361,7 +402,7 @@ async def create_group(body: GroupCreate, db: Db, actor: Stakeholder):
 async def _check_responsible(db, volunteer_id, village_id):
     if not volunteer_id:
         return None
-    vol = await db[c.USERS].find_one({"_id": oid(volunteer_id), "role": Role.VOLUNTEER.value})
+    vol = await db[c.USERS].find_one(field_workers({"_id": oid(volunteer_id)}))
     if not vol:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Volunteer not found")
     if village_id not in user_village_ids(vol):

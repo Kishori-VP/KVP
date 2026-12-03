@@ -59,7 +59,7 @@ export default function VillageDetail() {
         <Card title={t('Village')}>
           <DefinitionList items={[
             ['Girls', v.girl_count], ['Girls without a group', v.girls_without_group], ['PIN code', v.pin_code],
-            ['Coordinates', v.location ? `${v.location.lat}, ${v.location.lng}` : t('Not set')], ['Hamlets', (v.hamlets || []).join(', ')],
+            ['Hamlets', (v.hamlets || []).join(', ')],
           ]} />
         </Card>
         <Card title={t('Volunteers')}>

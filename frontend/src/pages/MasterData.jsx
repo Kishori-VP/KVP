@@ -8,19 +8,16 @@ import { useAuth } from '../lib/auth'
 import { invalidateRefData, useAction, useFetch, useVillages } from '../lib/hooks'
 import { localName, t } from '../lib/i18n'
 
-const hasCoord = (v) => v !== '' && v !== null && v !== undefined && !Number.isNaN(Number(v))
-
 export function VillageModal({ village, onClose, onSaved }) {
   const { user } = useAuth()
   const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'stakeholder'
-  const [f, setF] = useState(village ? { ...village, hamlets: (village.hamlets || []).join(', '), aliases: (village.aliases || []).join(', '), lat: village.location?.lat ?? '', lng: village.location?.lng ?? '' } : { status: 'active', lat: '', lng: '' })
+  const [f, setF] = useState(village ? { ...village, hamlets: (village.hamlets || []).join(', '), aliases: (village.aliases || []).join(', ') } : { status: 'active' })
   const { busy, error, run } = useAction()
   const save = () => run(async () => {
     const split = (s) => (s || '').split(',').map((x) => x.trim()).filter(Boolean)
     const body = {
       name: f.name, name_mr: f.name_mr || null, taluka_id: f.taluka_id, pin_code: f.pin_code || null, status: f.status,
       hamlets: split(f.hamlets), aliases: split(f.aliases),
-      location: hasCoord(f.lat) && hasCoord(f.lng) ? { lat: Number(f.lat), lng: Number(f.lng) } : null,
     }
     if (village) await api.patch(`/villages/${village.id}`, body)
     else await api.post('/villages', body)
@@ -58,8 +55,6 @@ export function VillageModal({ village, onClose, onSaved }) {
         <Field label={t('नाव (Marathi)')}><Input value={f.name_mr || ''} onChange={(e) => setF({ ...f, name_mr: e.target.value })} /></Field>
         <Field label={t('Taluka *')}><TalukaSelect value={f.taluka_id} onChange={(v) => setF({ ...f, taluka_id: v })} placeholder={t('Select taluka')} /></Field>
         <Field label={t('PIN code')}><Input value={f.pin_code || ''} onChange={(e) => setF({ ...f, pin_code: e.target.value })} /></Field>
-        <Field label={t('Latitude')}><Input type="number" step="any" value={f.lat} onChange={(e) => setF({ ...f, lat: e.target.value })} /></Field>
-        <Field label={t('Longitude')}><Input type="number" step="any" value={f.lng} onChange={(e) => setF({ ...f, lng: e.target.value })} /></Field>
         <Field label={t('Status')}><Select options={['active', 'inactive']} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} /></Field>
       </div>
       <Field label={t('Hamlets (comma separated)')}><Input value={f.hamlets || ''} onChange={(e) => setF({ ...f, hamlets: e.target.value })} /></Field>
@@ -212,46 +207,6 @@ function Groups() {
         </>
       )}
       {modal && <GroupModal group={modal === 'new' ? null : modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload() }} />}
-    </Card>
-  )
-}
-
-export function Locations() {
-  const villages = useVillages()
-  const [rows, setRows] = useState({})
-  const [msg, setMsg] = useState(null)
-  const { busy, error, run } = useAction()
-  const set = (id, k, v) => setRows({ ...rows, [id]: { ...(rows[id] || {}), [k]: v } })
-  const save = () => run(async () => {
-    const items = Object.entries(rows)
-      .map(([village_id, r]) => {
-        const v = villages.find((x) => x.id === village_id)
-        const lat = r.lat ?? v.location?.lat
-        const lng = r.lng ?? v.location?.lng
-        return { village_id, lat: Number(lat), lng: Number(lng), pin_code: (r.pin_code ?? v.pin_code) || null }
-      })
-      .filter((x) => !Number.isNaN(x.lat) && !Number.isNaN(x.lng) && x.lat && x.lng)
-    if (!items.length) return
-    const r = await api.put('/villages/locations', { items })
-    invalidateRefData()
-    setMsg(t('Saved {n} village(s). Reload the page to see them on the dashboard map.', { n: r.data.updated }))
-    setRows({})
-  }).catch(() => {})
-  return (
-    <Card title={t('Set village coordinates & PIN codes')} actions={<Button size="sm" busy={busy} onClick={save}>{t('Save changes')}</Button>}>
-      <ErrorBox message={error} />
-      {msg && <p className="mb-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900">{msg}</p>}
-      <p className="mb-3 text-xs text-gray-500">{t('Tip: in Google Maps, right-click a village centre and click the coordinates to copy “lat, lng”, then paste into Latitude.')}</p>
-      <Table columns={[
-        { key: 'name', label: t('Village'), render: (v) => <span className="font-medium">{v.name}</span> },
-        { key: 'lat', label: t('Latitude (or paste "lat, lng")'), render: (v) => <Input type="text" value={rows[v.id]?.lat ?? v.location?.lat ?? ''} onChange={(e) => {
-          const m = e.target.value.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/)
-          if (m) setRows((p) => ({ ...p, [v.id]: { ...(p[v.id] || {}), lat: m[1], lng: m[2] } }))
-          else set(v.id, 'lat', e.target.value)
-        }} /> },
-        { key: 'lng', label: t('Longitude'), render: (v) => <Input type="text" value={rows[v.id]?.lng ?? v.location?.lng ?? ''} onChange={(e) => set(v.id, 'lng', e.target.value)} /> },
-        { key: 'pin', label: t('PIN'), render: (v) => <Input type="text" defaultValue={v.pin_code || ''} onChange={(e) => set(v.id, 'pin_code', e.target.value)} /> },
-      ]} rows={villages} />
     </Card>
   )
 }

@@ -2,7 +2,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { confirmDelete } from '../components/ConfirmDelete'
 import { useState } from 'react'
 import { GroupMultiSelect, VillageSelect } from '../components/pickers'
-import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Pagination, Select, Spinner, Table } from '../components/ui'
+import { Badge, Button, Card, Checkbox, ErrorBox, Field, Input, Modal, PageHeader, Pagination, Select, Spinner, Table } from '../components/ui'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { fmtDateTime } from '../lib/format'
@@ -56,12 +56,19 @@ function EditUser({ user, onClose, onSaved }) {
   const [pwd, setPwd] = useState('')
   const [targetRole, setTargetRole] = useState(user.role)
   const [roleVillage, setRoleVillage] = useState('')
+  // Promoting a volunteer: by default the villages and field work are kept alongside the admin role.
+  const [keepFieldWork, setKeepFieldWork] = useState(true)
+  const canKeepFieldWork = (user.role === 'volunteer' || user.field_worker) && (targetRole === 'admin_1' || targetRole === 'admin_2')
   const { busy, error, run } = useAction()
   const save = () => run(async () => { await api.patch(`/users/${user.id}`, { ...f, email: f.email || null }); onSaved() }).catch(() => {})
   const toggleActive = () => run(async () => { await api.patch(`/users/${user.id}/status`, { is_active: !user.is_active }); invalidateRefData(); onSaved() }).catch(() => {})
   const resetPwd = () => run(async () => { await api.post(`/users/${user.id}/reset-password`, { new_password: pwd }); setPwd(''); onSaved() }).catch(() => {})
   const changeRole = () => run(async () => {
-    await api.patch(`/users/${user.id}/role`, { role: targetRole, village_id: targetRole === 'volunteer' ? roleVillage || null : null })
+    await api.patch(`/users/${user.id}/role`, {
+      role: targetRole,
+      village_id: targetRole === 'volunteer' ? roleVillage || null : null,
+      keep_field_duties: canKeepFieldWork && keepFieldWork,
+    })
     invalidateRefData()
     onSaved()
   }).catch(() => {})
@@ -120,6 +127,13 @@ function EditUser({ user, onClose, onSaved }) {
               <Field label={t('Village for Volunteer')} className="flex-1">
                 <VillageSelect value={roleVillage} onChange={setRoleVillage} placeholder={t('Assign later')} />
               </Field>
+            )}
+            {canKeepFieldWork && (
+              <Checkbox
+                label={t('Keep villages and volunteer work (check-in, visits, daily reports)')}
+                checked={keepFieldWork}
+                onChange={(e) => setKeepFieldWork(e.target.checked)}
+              />
             )}
             <Button size="sm" variant="secondary" busy={busy} disabled={targetRole === user.role} onClick={changeRole}>
               {t('Update Role')}
@@ -203,7 +217,12 @@ export default function Users() {
               { key: 'role', label: t('Role'), render: (u) => {
                 const tone = (u.role === 'super_admin' || u.role === 'stakeholder') ? 'purple' : u.role === 'admin_1' ? 'brand' : u.role === 'admin_2' ? 'amber' : 'blue'
                 const label = (u.role === 'super_admin' || u.role === 'stakeholder') ? t('Super Admin') : u.role === 'admin_1' ? t('Admin-1') : u.role === 'admin_2' ? t('Admin-2') : t('Volunteer')
-                return <Badge tone={tone}>{label}</Badge>
+                return (
+                  <span className="inline-flex flex-wrap gap-1">
+                    <Badge tone={tone}>{label}</Badge>
+                    {u.field_worker && u.role !== 'volunteer' && <Badge tone="blue">{t('+ Field work')}</Badge>}
+                  </span>
+                )
               } },
               { key: 'phone', label: t('Mobile') },
               { key: 'email', label: t('Email') },

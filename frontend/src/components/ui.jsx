@@ -227,7 +227,9 @@ export function Table({ columns, rows, onRowClick, empty, rowKey = (r) => r.id, 
   if (!rows?.length) return <Empty>{empty}</Empty>
   const useCards = stacked ?? user?.role === 'volunteer'
   const table = (
-    <div className={cx('overflow-x-auto touch-pan-x', useCards && 'hidden sm:block')} style={{ WebkitOverflowScrolling: 'touch' }}>
+    // No touch-action override here: `pan-x` alone stopped phones from scrolling the page vertically
+    // when a swipe started on a (clickable) row, which left no room on the sides to scroll long lists.
+    <div className={cx('overflow-x-auto', useCards && 'hidden sm:block')} style={{ WebkitOverflowScrolling: 'touch' }}>
       <table className="min-w-full text-sm">
         <thead>
           <tr className="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500">

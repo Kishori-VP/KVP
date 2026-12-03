@@ -8,7 +8,7 @@ import { Badge, Button, Card, Checkbox, ErrorBox, Field, Input, Modal, PageHeade
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { fmtDate, humanize, todayISO } from '../lib/format'
-import { useAction, useFetch, useLookups, useRefData, useVillages, useVolunteers, lookupLabel } from '../lib/hooks'
+import { invalidateRefData, useAction, useFetch, useLookups, useRefData, useVillages, useVolunteers, lookupLabel } from '../lib/hooks'
 import { localName, t } from '../lib/i18n'
 
 // Admin-1 / Admin-2 also file daily reports, so they are listed with volunteers on that form.
@@ -358,6 +358,75 @@ function ApprovalButtons({ path, onDone }) {
   )
 }
 
+// A code for a new activity, from its English name (e.g. "Sports day" -> "sports_day").
+const activityCode = (label, taken) => {
+  let code = (label || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40)
+  if (code.length < 2) code = 'activity'
+  return taken.has(code) ? `${code}_${Date.now().toString(36)}` : code
+}
+
+/** Super Admins add, rename, hide or delete the activities offered on the daily report form. */
+function ActivityTypes() {
+  const { data, error: loadError, loading, reload } = useFetch('/config/lookups', { type: 'activity_type', include_inactive: true })
+  const [edit, setEdit] = useState(null)
+  const { busy, error, run } = useAction()
+  const items = Array.isArray(data) ? data : []
+  const refresh = () => { invalidateRefData(); reload() }
+
+  const save = () => run(async () => {
+    const body = { label: edit.label.trim(), label_mr: (edit.label_mr || '').trim() || null, order: Number(edit.order) || 0, is_active: Boolean(edit.is_active) }
+    if (edit.id) await api.patch(`/config/lookups/${edit.id}`, body)
+    else await api.post('/config/lookups', { ...body, type: 'activity_type', code: activityCode(edit.label, new Set(items.map((i) => i.code))) })
+    setEdit(null)
+    refresh()
+  }).catch(() => {})
+
+  const remove = async (row) => {
+    if (!(await confirmDelete({ message: t('Are you sure you want to delete the activity {name}?', { name: row.label }) }))) return
+    try {
+      await api.delete(`/config/lookups/${row.id}`)
+      refresh()
+    } catch (e) {
+      alert(e?.response?.data?.detail || e?.message || t('Could not delete'))
+    }
+  }
+
+  const nextOrder = items.reduce((m, i) => Math.max(m, Number(i.order) || 0), -1) + 1
+  return (
+    <Card padded={false} title={t('Activities on the daily report')}
+      actions={<Button size="sm" icon={Plus} onClick={() => setEdit({ label: '', label_mr: '', order: nextOrder, is_active: true })}>{t('Add activity')}</Button>}>
+      <p className="px-3 pt-3 text-xs text-gray-500">{t('These are the choices under “Activities done” on the daily report form. Hidden activities are not offered on new reports; old reports keep them.')}</p>
+      <ErrorBox message={loadError} />
+      {loading && !data ? <Spinner /> : (
+        <Table onRowClick={(r) => setEdit({ ...r })} rowKey={(r) => r.id} columns={[
+          { key: 'label', label: t('Activity'), className: 'font-medium' },
+          { key: 'label_mr', label: 'मराठी', render: (r) => r.label_mr || '—' },
+          { key: 'order', label: t('Order'), className: 'tabular text-right' },
+          { key: 'is_active', label: t('Status'), render: (r) => (r.is_active ? <Badge tone="green">{t('Shown')}</Badge> : <Badge>{t('Hidden')}</Badge>) },
+          { key: 'actions', label: '', className: 'text-right', render: (r) => (
+            <span className="inline-flex gap-1" onClick={(e) => e.stopPropagation()}>
+              <Button size="sm" variant="ghost" onClick={() => setEdit({ ...r })}>{t('Edit')}</Button>
+              <Button size="sm" variant="ghost" className="text-red-600 hover:text-red-800" icon={Trash2} onClick={() => remove(r)} aria-label={t('Delete')} />
+            </span>
+          ) },
+        ]} rows={items} empty={t('No activities yet.')} />
+      )}
+      {edit && (
+        <Modal open title={edit.id ? t('Edit activity') : t('Add activity')} onClose={() => setEdit(null)}
+          footer={<><Button variant="secondary" onClick={() => setEdit(null)}>{t('Cancel')}</Button><Button busy={busy} disabled={!edit.label?.trim()} onClick={save}>{t('Save')}</Button></>}>
+          <ErrorBox message={error} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t('Name (English) *')}><Input value={edit.label || ''} onChange={(e) => setEdit({ ...edit, label: e.target.value })} /></Field>
+            <Field label={t('नाव (Marathi)')}><Input value={edit.label_mr || ''} onChange={(e) => setEdit({ ...edit, label_mr: e.target.value })} /></Field>
+            <Field label={t('Order')} hint={t('Lower numbers are listed first')}><Input type="number" value={edit.order ?? 0} onChange={(e) => setEdit({ ...edit, order: e.target.value })} /></Field>
+          </div>
+          <Checkbox label={t('Show on the daily report form')} checked={Boolean(edit.is_active)} onChange={(e) => setEdit({ ...edit, is_active: e.target.checked })} />
+        </Modal>
+      )}
+    </Card>
+  )
+}
+
 export default function FieldRecords() {
   const { user } = useAuth()
   const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'stakeholder'
@@ -370,7 +439,9 @@ export default function FieldRecords() {
   const vols = useVolunteers()
   const admins = useFieldAdmins()
   const volName = (id) => [...vols, ...admins].find((v) => v.id === id)?.name || '—'
-  const url = tab === 'visits' ? '/home-visits' : tab === 'calls' ? '/external-calls' : '/activity-reports'
+  const acts = useLookups('activity_type')
+  const activityLabel = (code) => (acts.some((a) => a.code === code) ? lookupLabel(acts, code) : humanize(code))
+  const url = tab === 'visits' ? '/home-visits' : tab === 'calls' ? '/external-calls' : tab === 'reports' ? '/activity-reports' : null
 
   const deleteCall = async (callId) => {
     if (!(await confirmDelete({ message: t('Are you sure you want to delete this call record?') }))) return
@@ -403,7 +474,8 @@ export default function FieldRecords() {
           {user?.role !== 'admin_2' && <Button variant="secondary" icon={PhoneCall} onClick={() => setModal('call')}>{t('Record a call')}</Button>}
           <Button icon={Plus} onClick={() => setModal('report')}>{t('Daily report')}</Button>
         </>} />
-      <Tabs tabs={[{ value: 'visits', label: t('Home visits') }, { value: 'calls', label: t('External calls') }, { value: 'reports', label: t('Daily activity reports') }]} value={tab} onChange={(v) => { setTab(v); setPage(1) }} />
+      <Tabs tabs={[{ value: 'visits', label: t('Home visits') }, { value: 'calls', label: t('External calls') }, { value: 'reports', label: t('Daily activity reports') }, ...(isSuperAdmin ? [{ value: 'activities', label: t('Activities') }] : [])]} value={tab} onChange={(v) => { setTab(v); setPage(1) }} />
+      {tab === 'activities' && isSuperAdmin ? <ActivityTypes /> : (
       <Card padded={false}>
         <div className="grid gap-2 border-b border-gray-100 p-3 sm:grid-cols-3 lg:grid-cols-6">
           <VolunteerSelect value={f.volunteer_id} onChange={(v) => set('volunteer_id', v)} />
@@ -463,7 +535,7 @@ export default function FieldRecords() {
               <Table onRowClick={(r) => setSelectedReport(r)} columns={[
                 { key: 'report_date', label: t('Date'), render: (r) => fmtDate(r.report_date) },
                 { key: 'volunteer', label: t('Volunteer'), render: (r) => volName(r.volunteer_id) },
-                { key: 'activities', label: t('Activities'), render: (r) => (r.activities || []).map(humanize).join(', ') || '—' },
+                { key: 'activities', label: t('Activities'), render: (r) => (r.activities || []).map(activityLabel).join(', ') || '—' },
                 { key: 'girls_present', label: t('Girls present'), className: 'tabular text-right', render: (r) => r.girls_present ?? 0 },
                 { key: 'home_visits_count', label: t('Home visits'), className: 'tabular text-right', render: (r) => r.home_visits_count ?? 0 },
                 { key: 'topics_discussed', label: t('Topics'), render: (r) => <span className="line-clamp-2">{r.topics_discussed || '—'}</span> },
@@ -475,6 +547,7 @@ export default function FieldRecords() {
           </>
         )}
       </Card>
+      )}
       <HomeVisitModal key={`v${modal}`} open={modal === 'visit'} onClose={() => setModal(null)} onSaved={() => { setModal(null); setTab('visits'); reload() }} />
       {modal === 'call' && <CallModal onClose={() => setModal(null)} onSaved={() => { setModal(null); setTab('calls'); reload() }} />}
       <ActivityReportModal key={`r${modal}`} open={modal === 'report'} onClose={() => setModal(null)} onSaved={() => { setModal(null); setTab('reports'); reload() }} />

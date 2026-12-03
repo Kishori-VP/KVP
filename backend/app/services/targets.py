@@ -4,7 +4,7 @@ from fastapi import HTTPException, status
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.db import collections as c
-from app.core.deps import user_village_ids
+from app.core.deps import field_workers, user_village_ids
 from app.services import audit, metrics
 from app.services.app_settings import get_setting
 from app.utils.dates import to_date, to_dt, today_local, utcnow
@@ -88,7 +88,7 @@ async def handle_reassignment(db: AsyncDatabase, volunteer: dict, old_village_id
 
     new_owner = None
     if action == "transfer":
-        new_owner = await db[c.USERS].find_one({"_id": transfer_to, "role": "volunteer", "is_active": True})
+        new_owner = await db[c.USERS].find_one(field_workers({"_id": transfer_to, "is_active": True}))
         if not new_owner or old_village_id not in user_village_ids(new_owner):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                 "Targets can only be transferred to an active volunteer of the old village")

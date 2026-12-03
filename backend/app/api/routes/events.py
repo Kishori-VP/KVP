@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.core.deps import ADMIN_ROLES, CurrentUser, Db, Pagination, Stakeholder, can_access_village, require_permission, user_village_ids, village_scope, narrow_to_village
+from app.core.deps import ADMIN_ROLES, CurrentUser, Db, Pagination, Stakeholder, can_access_village, field_workers, require_permission, user_village_ids, village_scope, narrow_to_village
 from app.core.permissions import Role
 from app.db import collections as c
 from app.schemas.beneficiaries import ApprovalDecision
@@ -60,7 +60,7 @@ def event_out(ev: dict, full: bool = False) -> dict:
 async def _responsible(db, volunteer_id, village_id):
     if not volunteer_id:
         return None
-    vol = await db[c.USERS].find_one({"_id": oid(volunteer_id), "role": Role.VOLUNTEER.value, "is_active": True})
+    vol = await db[c.USERS].find_one(field_workers({"_id": oid(volunteer_id), "is_active": True}))
     if not vol:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Responsible volunteer not found or inactive")
     if not can_access_village(vol, village_id):
@@ -227,7 +227,7 @@ async def create_monthly_plan(body: MonthlyPlan, db: Db, actor: Stakeholder):
             continue
         vol = None
         if m.responsible_volunteer_id:
-            vol = await db[c.USERS].find_one({"_id": oid(m.responsible_volunteer_id), "role": "volunteer", "is_active": True})
+            vol = await db[c.USERS].find_one(field_workers({"_id": oid(m.responsible_volunteer_id), "is_active": True}))
             if not vol:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                     f"{g.get('name')}: responsible volunteer not found")
@@ -349,7 +349,7 @@ async def planned_vs_conducted(
     if group_by == "village":
         labels = {v["_id"]: v["name"] for v in await db[c.VILLAGES].find({}, {"name": 1}).to_list()}
     elif group_by == "volunteer":
-        labels = {u["_id"]: u["name"] for u in await db[c.USERS].find({"role": "volunteer"}, {"name": 1}).to_list()}
+        labels = {u["_id"]: u["name"] for u in await db[c.USERS].find(field_workers(), {"name": 1}).to_list()}
     elif group_by == "event_type":
         labels = {lk["code"]: lk["label"] for lk in await db[c.LOOKUPS].find({"type": "event_type"}).to_list()}
     out = []

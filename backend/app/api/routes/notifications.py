@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from app.core.deps import CurrentUser, Db, Pagination, Stakeholder
+from app.core.deps import CurrentUser, Db, Pagination, Stakeholder, field_workers
 from app.core.permissions import Role
 from app.db import collections as c
 from app.services import audit, notifications
@@ -63,7 +63,7 @@ async def announce(body: Announcement, db: Db, actor: Stakeholder):
     check_not_read_only(actor)
     query: dict = {"is_active": True}
     if body.audience == "all_volunteers":
-        query["role"] = Role.VOLUNTEER.value
+        query = field_workers(query)
     elif body.audience == "all_stakeholders":
         query["role"] = {"$in": [Role.SUPER_ADMIN.value, Role.ADMIN_1.value, Role.ADMIN_2.value, "super_admin", "admin_1", "admin_2", "admin", "stakeholder"]}
     elif body.audience == "users":

@@ -85,6 +85,8 @@ class RoleChange(BaseModel):
     role: Role
     village_id: ObjectIdStr | None = Field(None, description="Optional village when changing to Volunteer")
     reason: str | None = None
+    keep_field_duties: bool = Field(
+        False, description="Volunteer -> Admin: keep her villages, groups and volunteer work alongside the admin role")
 
 
 class StatusChange(BaseModel):

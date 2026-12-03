@@ -5,6 +5,7 @@ from datetime import timedelta
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.core.permissions import Role
+from app.core.deps import field_workers
 from app.db import collections as c
 from app.services import activity
 from app.services.app_settings import get_setting
@@ -35,7 +36,7 @@ async def compute_alerts(db: AsyncDatabase, village_ids: list | None = None) -> 
         check_until = today - timedelta(days=rules["grace_days"])
         days = activity.working_days(check_until - timedelta(days=6), check_until, rules["working_days"])
         s, e = day_range(check_until - timedelta(days=6), check_until)
-        vq = {"role": Role.VOLUNTEER.value, "is_active": True, "village_id": {"$ne": None}}
+        vq = field_workers({"is_active": True, "village_id": {"$ne": None}})
         if village_ids is not None:
             vq["village_ids"] = {"$in": village_ids}
         async for v in db[c.USERS].find(vq):

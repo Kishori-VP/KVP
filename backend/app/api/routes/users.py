@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 from pymongo.errors import DuplicateKeyError
 
-from app.core.deps import Db, Pagination, Stakeholder, user_village_ids
+from app.core.deps import Db, Pagination, Stakeholder, is_field_worker, user_village_ids
 from app.core.permissions import Role
 from app.core.security import hash_password
 from app.db import collections as c
@@ -141,15 +141,21 @@ async def change_role(user_id: str, body: RoleChange, db: Db, actor: Stakeholder
     if user["_id"] == actor["_id"]:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "You cannot change your own role")
     reason = body.reason or "Role change"
+    keep = body.keep_field_duties and body.role in (Role.ADMIN_1, Role.ADMIN_2) and is_field_worker(user)
     if body.role == Role.VOLUNTEER:
-        await db[c.USERS].update_one({"_id": user["_id"]}, {"$set": {"role": Role.VOLUNTEER.value}})
+        await db[c.USERS].update_one({"_id": user["_id"]}, {"$set": {"role": Role.VOLUNTEER.value, "field_worker": False}})
         if body.village_id:
             await assignments.assign_village(db, user, body.village_id, [], actor, reason)
+    elif keep:
+        # Promoted but still working in her villages: assignments, groups, targets and cases stay as they are.
+        await db[c.USERS].update_one(
+            {"_id": user["_id"]}, {"$set": {"role": body.role.value, "field_worker": True, "updated_at": utcnow()}})
     else:
         await assignments.end_assignment(db, user, actor, reason)
-        await db[c.USERS].update_one({"_id": user["_id"]}, {"$set": {"role": body.role.value}})
+        await db[c.USERS].update_one({"_id": user["_id"]}, {"$set": {"role": body.role.value, "field_worker": False}})
     await audit.log(
-        db, actor, "update", "user", user["_id"], f"Role changed to {body.role.value}",
+        db, actor, "update", "user", user["_id"],
+        f"Role changed to {body.role.value}" + (" (keeps villages and field work)" if keep else ""),
         {"role": {"from": user["role"], "to": body.role.value}},
     )
     return serialize(await db[c.USERS].find_one({"_id": user["_id"]}))

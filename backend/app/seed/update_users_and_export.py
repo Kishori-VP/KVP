@@ -149,8 +149,10 @@ USER_DATA = [
         "phone": "9730119757",
         "email": None,
         "password": "Shobha@19757",
-        "role": "volunteer",
-        "display_role": "User (Volunteer)",
+        # Admin-1 who keeps her villages and volunteer work (users.field_worker).
+        "role": "admin_1",
+        "field_worker": True,
+        "display_role": "Admin-1 (+ field work)",
         "designation": "Tai (Volunteer)",
     },
 ]
@@ -181,6 +183,7 @@ async def update_database():
             update_fields = {
                 "name": item["name"],
                 "role": item["role"],
+                "field_worker": bool(item.get("field_worker")),
                 "password_hash": hashed,
                 "is_active": True,
                 "updated_at": now,
@@ -201,6 +204,7 @@ async def update_database():
                 "phone": item["phone"],
                 "password_hash": hashed,
                 "role": item["role"],
+                "field_worker": bool(item.get("field_worker")),
                 "village_id": None,
                 "village_ids": [],
                 "taluka_id": None,

@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 
-from app.core.deps import CurrentUser, Db, Stakeholder, require_permission, user_village_ids
+from app.core.deps import CurrentUser, Db, Stakeholder, field_workers, is_field_worker, require_permission, user_village_ids
 from app.core.permissions import Role
 from app.db import collections as c
 from app.schemas.users import AssignRequest, GroupAssignment, HandoverRequest, ReassignRequest, RemoveVillageRequest
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/volunteers", tags=["volunteers"])
 
 
 async def _volunteer(db, volunteer_id: str) -> dict:
-    return await get_or_404(db[c.USERS], volunteer_id, "Volunteer", {"role": Role.VOLUNTEER.value, "is_deleted": {"$ne": True}})
+    return await get_or_404(db[c.USERS], volunteer_id, "Volunteer", field_workers({"is_deleted": {"$ne": True}}))
 
 
 async def _names(db, coll, ids) -> dict:
@@ -58,7 +58,7 @@ async def list_volunteers(
     is_active: bool | None = True,
     assigned: bool | None = Query(None, description="true = has a village, false = not yet assigned"),
 ):
-    query: dict = {"role": Role.VOLUNTEER.value, "is_deleted": {"$ne": True}}
+    query: dict = field_workers({"is_deleted": {"$ne": True}})
     if assigned is True:
         query["$or"] = [{"village_id": {"$ne": None}}, {"village_ids": {"$exists": True, "$not": {"$size": 0}}}]
     elif assigned is False:
@@ -105,7 +105,7 @@ async def performance(
 ):
     """Volunteer-wise performance against targets for a period."""
     start, end = period_bounds(period, reference_date)
-    vq: dict = {"role": Role.VOLUNTEER.value, "is_active": True}
+    vq: dict = field_workers({"is_active": True})
     if taluka_id:
         vq["village_ids"] = {"$in": await _taluka_village_ids(db, taluka_id)}
     vols = await db[c.USERS].find(vq).sort("name", 1).to_list()
@@ -154,7 +154,7 @@ async def submission_status(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "start_date is after the last reportable day")
     expected_days = activity.working_days(start, end, rules["working_days"]) \
         if rules["expected_activity_report"] == "daily" else []
-    vols = await db[c.USERS].find({"role": Role.VOLUNTEER.value, "is_active": True, "village_id": {"$ne": None}})         .sort("name", 1).to_list()
+    vols = await db[c.USERS].find(field_workers({"is_active": True, "village_id": {"$ne": None}}))         .sort("name", 1).to_list()
     villages = await _village_names(db, vols)
     s, e = day_range(start, end)
     rows = []
@@ -184,7 +184,7 @@ async def submission_status(
 @router.get("/me/dashboard")
 async def my_dashboard(db: Db, user: CurrentUser, village_id: ObjectIdStr | None = None):
     """Volunteer home screen. Scoped to the selected village or all assigned villages."""
-    if user.get("role") != Role.VOLUNTEER.value:
+    if not is_field_worker(user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Volunteer access required")
 
     today = today_local()
@@ -304,7 +304,7 @@ async def my_dashboard(db: Db, user: CurrentUser, village_id: ObjectIdStr | None
 @router.get("/me/report")
 async def my_report(db: Db, user: CurrentUser, start_date: date | None = None, end_date: date | None = None):
     """Personal activity report, constrained to the signed-in volunteer and current village."""
-    if user.get("role") != Role.VOLUNTEER.value:
+    if not is_field_worker(user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Volunteer access required")
     today = today_local()
     end = end_date or today
@@ -338,7 +338,7 @@ async def my_report(db: Db, user: CurrentUser, start_date: date | None = None, e
 
 @router.get("/me/assignment-history")
 async def my_assignment_history(db: Db, user: CurrentUser):
-    if user.get("role") != Role.VOLUNTEER.value:
+    if not is_field_worker(user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Volunteer access required")
     history = await db[c.VOLUNTEER_ASSIGNMENTS].find({"volunteer_id": user["_id"]}).sort(
         [("start_date", -1), ("created_at", -1)]).to_list()
@@ -352,7 +352,7 @@ async def my_planned_vs_actual(
     period: Literal["daily", "weekly", "monthly"] = "weekly",
 ):
     """Return planned-versus-actual activity for the signed-in volunteer."""
-    if user.get("role") != Role.VOLUNTEER.value:
+    if not is_field_worker(user):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "Volunteer access required",

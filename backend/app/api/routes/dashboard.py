@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 
-from app.core.deps import Db, Stakeholder
+from app.core.deps import Db, Stakeholder, field_workers
 from app.core.permissions import Role
 from app.db import collections as c
 from app.services import activity, metrics
@@ -74,9 +74,9 @@ async def summary(
         "districts": len(await db[c.TALUKAS].distinct("district", {"_id": {"$in": talukas}})),
         "kishori_groups": await db[c.GROUPS].count_documents({"group_type": "kishori", "is_active": True, **_vmatch(vids)}),
         "bal_panchayat_groups": await db[c.GROUPS].count_documents({"group_type": "bal_panchayat", "is_active": True, **_vmatch(vids)}),
-        "active_volunteers": await db[c.USERS].count_documents({"role": Role.VOLUNTEER.value, "is_active": True, **_vmatch(vids, "village_ids")}),
+        "active_volunteers": await db[c.USERS].count_documents(field_workers({"is_active": True, **_vmatch(vids, "village_ids")})),
         "unassigned_volunteers": await db[c.USERS].count_documents(
-            {"role": Role.VOLUNTEER.value, "is_active": True, "village_id": None}) if vids is None else 0,
+            field_workers({"is_active": True, "village_id": None})) if vids is None else 0,
         "events_conducted": await db[c.EVENTS].count_documents({"status": "completed", "start_at": {"$gte": ls, "$lt": le}, **_vmatch(vids)}),
         "events_upcoming": await db[c.EVENTS].count_documents({"status": "scheduled", "end_at": {"$gte": now}, **_vmatch(vids)}),
         "events_overdue": await db[c.EVENTS].count_documents({"status": "scheduled", "end_at": {"$lt": now}, **NOT_ONGOING, **_vmatch(vids)}),
@@ -148,7 +148,7 @@ async def village_status(db: Db, _: Stakeholder, taluka_id: ObjectIdStr | None =
     # A volunteer can work in several villages: count her in each of them.
     vols: dict = {}
     async for row in await db[c.USERS].aggregate([
-        {"$match": {"$or": [{"village_ids": {"$in": ids}}, {"village_id": {"$in": ids}}], "role": "volunteer", "is_active": True}},
+        {"$match": field_workers({"$or": [{"village_ids": {"$in": ids}}, {"village_id": {"$in": ids}}], "is_active": True})},
         {"$project": {"vids": {"$cond": [{"$gt": [{"$size": {"$ifNull": ["$village_ids", []]}}, 0]}, "$village_ids", ["$village_id"]]}}},
         {"$unwind": "$vids"}, {"$match": {"vids": {"$in": ids}}},
         {"$group": {"_id": "$vids", "n": {"$sum": 1}}},
@@ -180,7 +180,7 @@ async def target_achievement(db: Db, _: Stakeholder, on_date: date | None = None
     if taluka_id:
         q["taluka_id"] = oid(taluka_id)
     enriched = await with_progress(db, await db[c.TARGETS].find(q).to_list())
-    names = {u["_id"]: u["name"] for u in await db[c.USERS].find({"role": "volunteer"}, {"name": 1}).to_list()}
+    names = {u["_id"]: u["name"] for u in await db[c.USERS].find(field_workers(), {"name": 1}).to_list()}
     per_vol: dict = {}
     for t in enriched:
         row = per_vol.setdefault(t["volunteer_id"], {"volunteer_id": str(t["volunteer_id"]),
@@ -295,7 +295,7 @@ async def drilldown(
         async for v in db[c.VILLAGES].find(q).sort("name", 1):
             rows.append({"id": str(v["_id"]), "name": v["name"], "name_mr": v.get("name_mr"),
                          "groups": await db[c.GROUPS].count_documents({"village_id": v["_id"], "group_type": "kishori"}),
-                         "volunteers": await db[c.USERS].count_documents({"village_ids": v["_id"], "role": "volunteer", "is_active": True}),
+                         "volunteers": await db[c.USERS].count_documents(field_workers({"village_ids": v["_id"], "is_active": True})),
                          "activity_status": statuses.get(v["_id"], {}).get("status"),
                          **await village_metrics([v["_id"]]), "next_level": "group|volunteer"})
     elif level == "group":
@@ -310,7 +310,7 @@ async def drilldown(
                             "girl_id": {"$in": [x["_id"] async for x in db[c.GIRLS].find({"group_id": g["_id"]}, {"_id": 1})]}}),
                          "next_level": "girl"})
     elif level == "volunteer":
-        q: dict = {"role": "volunteer", "is_active": True}
+        q: dict = field_workers({"is_active": True})
         if parent_id:
             q["village_ids"] = oid(parent_id)
         async for u in db[c.USERS].find(q).sort("name", 1):
@@ -322,7 +322,7 @@ async def drilldown(
         if not parent_id:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "parent_id (group, village or volunteer id) is required")
         pid = oid(parent_id)
-        parent_vol = await db[c.USERS].find_one({"_id": pid, "role": "volunteer"})
+        parent_vol = await db[c.USERS].find_one(field_workers({"_id": pid}))
         if parent_vol:
             q = {"village_id": {"$in": parent_vol.get("village_ids") or [parent_vol.get("village_id")]}}
         elif await db[c.GROUPS].find_one({"_id": pid}):

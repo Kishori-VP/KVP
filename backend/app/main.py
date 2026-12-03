@@ -27,6 +27,11 @@ async def lifespan(app: FastAPI):
             await ensure_indexes(get_database())
         except Exception:
             log.exception("Could not create indexes (is MongoDB reachable?)")
+        try:
+            from app.seed.defaults import ensure_startup_lookups
+            await ensure_startup_lookups(get_database())
+        except Exception:
+            log.exception("Could not add default lookups")
     except Exception:
         log.exception("Could not connect to MongoDB on startup")
 

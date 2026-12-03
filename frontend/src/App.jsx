@@ -4,7 +4,7 @@ import { ConfirmDeleteHost } from './components/ConfirmDelete'
 import Layout from './components/Layout'
 import { Spinner } from './components/ui'
 import api from './lib/api'
-import { AuthProvider, MEDIA_ROLES, useAuth } from './lib/auth'
+import { AuthProvider, MEDIA_ROLES, isFieldWorker, useAuth } from './lib/auth'
 import { LanguageProvider, t } from './lib/i18n'
 import Home from './pages/Home'
 import Login from './pages/Login'
@@ -108,6 +108,12 @@ function SuperAdminOrAdmin1({ children }) {
   return MEDIA_ROLES.includes(user?.role) ? children : <Navigate to="/" replace />
 }
 
+/** Volunteers and admins who kept their villages (their own field work pages). */
+function FieldWorkerOnly({ children }) {
+  const { user } = useAuth()
+  return isFieldWorker(user) ? children : <Navigate to="/" replace />
+}
+
 function VolunteerOnly({ children }) {
   const { user } = useAuth()
   return user?.role === 'volunteer' ? children : <Navigate to="/" replace />
@@ -154,6 +160,8 @@ export default function App() {
             <Route path="groups/:id" element={<VolunteerGroupDetail />} />
             <Route path="contacts" element={<RoleSwitch stakeholder={<Contacts />} volunteer={<VolunteerContacts />} />} />
             <Route path="reports" element={<RoleSwitch stakeholder={<Reports />} volunteer={<VolunteerReports />} />} />
+            <Route path="my/field" element={<FieldWorkerOnly><VolunteerFieldRecords /></FieldWorkerOnly>} />
+            <Route path="my/reports" element={<FieldWorkerOnly><VolunteerReports /></FieldWorkerOnly>} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="messages" element={<StakeholderOnly><Messages /></StakeholderOnly>} />
             <Route path="settings" element={<SuperAdminOnly><Settings /></SuperAdminOnly>} />

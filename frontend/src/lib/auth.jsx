@@ -44,6 +44,9 @@ export function AuthProvider({ children }) {
 /** Roles that may open the media library ("stakeholder" / "admin" are legacy names). */
 export const MEDIA_ROLES = ['super_admin', 'stakeholder', 'admin_1', 'admin']
 
+/** Works in assigned villages: every volunteer, plus an admin who kept her villages when promoted. */
+export const isFieldWorker = (user) => user?.role === 'volunteer' || Boolean(user?.field_worker)
+
 export function useAuth() {
   return useContext(AuthContext)
 }

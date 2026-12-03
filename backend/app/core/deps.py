@@ -77,6 +77,22 @@ def is_admin_2(user: dict) -> bool:
     return user.get("role") in (Role.ADMIN_2.value, "admin_2")
 
 
+def is_field_worker(user: dict) -> bool:
+    """Does field work in assigned villages: every Volunteer, plus an Admin who kept her villages
+    when promoted (users.field_worker). Such an admin keeps all admin rights and her volunteer work."""
+    return user.get("role") == Role.VOLUNTEER.value or bool(user.get("field_worker"))
+
+
+FIELD_WORKER_MATCH = {"$or": [{"role": Role.VOLUNTEER.value}, {"field_worker": True}]}
+
+
+def field_workers(extra: dict | None = None) -> dict:
+    """Mongo filter for users who do field work (volunteers and field-working admins), plus `extra`."""
+    query = dict(extra or {})
+    query["$and"] = [*query.get("$and", []), FIELD_WORKER_MATCH]
+    return query
+
+
 def check_not_read_only(user: dict) -> None:
     """Admin-2 has read-only monitor access and cannot create, modify, or delete records."""
     if is_admin_2(user):

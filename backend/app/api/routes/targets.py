@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.core.deps import Db, Pagination, Stakeholder, require_permission, user_village_ids
+from app.core.deps import Db, Pagination, Stakeholder, field_workers, require_permission, user_village_ids
 from app.core.permissions import Role
 from app.db import collections as c
 from app.schemas.targets import TargetCancel, TargetCreate, TargetRevise
@@ -36,7 +36,7 @@ async def create_targets(body: TargetCreate, db: Db, actor: Stakeholder):
     if not ttype or not ttype.get("is_active"):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown target type '{body.target_type}'")
     metric = ttype.get("attributes", {}).get("metric")
-    vq: dict = {"role": Role.VOLUNTEER.value, "is_active": True}
+    vq: dict = field_workers({"is_active": True})
     if not body.all_active_volunteers:
         vq["_id"] = {"$in": oids(body.volunteer_ids)}
     volunteers = await db[c.USERS].find(vq).to_list()
@@ -219,9 +219,9 @@ async def apply_default_targets(body: ApplyDefaultsRequest, db: Db, actor: Stake
     if not body.all_active:
         if not body.volunteer_ids:
             return {"applied_to": 0, "created": [], "skipped": []}
-        vq = {"_id": {"$in": oids(body.volunteer_ids)}, "role": Role.VOLUNTEER.value, "is_active": True}
+        vq = field_workers({"_id": {"$in": oids(body.volunteer_ids)}, "is_active": True})
     else:
-        vq = {"role": Role.VOLUNTEER.value, "is_active": True}
+        vq = field_workers({"is_active": True})
     volunteers = await db[c.USERS].find(vq).to_list()
     
     created = []
