@@ -51,12 +51,12 @@ export function Card({ title, actions, children, className, padded = true }) {
 
 export function PageHeader({ title, subtitle, actions }) {
   return (
-    <div className="mb-5 sm:mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-      <div className="min-w-0">
+    <div className="mb-5 sm:mb-6 flex flex-col sm:flex-row sm:flex-wrap sm:items-end justify-between gap-3">
+      <div className="min-w-0 sm:flex-1 sm:basis-64">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-gray-900">{title}</h1>
         {subtitle && <p className="mt-1 text-xs sm:text-sm leading-relaxed text-gray-500">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0 [&>button]:flex-1 [&>button]:whitespace-nowrap sm:[&>button]:flex-none [&>div]:flex-1 sm:[&>div]:flex-none">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full [&>button]:flex-1 [&>button]:whitespace-nowrap sm:[&>button]:flex-none [&>div]:flex-1 sm:[&>div]:flex-none">{actions}</div>}
     </div>
   )
 }
