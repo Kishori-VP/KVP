@@ -1,6 +1,12 @@
-# Python dependencies for the Vercel function (api/index.py). Keep identical to backend/requirements.txt;
-# backend/tests/test_deploy_config.py fails if they drift apart.
-fastapi[standard]>=0.115
+# Python packages for the Vercel function (api/index.py) only.
+# Same as backend/requirements.txt, except that fastapi[standard] is replaced by plain fastapi plus the
+# three extras the app uses: the rest of [standard] (uvicorn, uvloop, the fastapi CLIs, sentry, rich…)
+# only serves a local server and pushed the function past Vercel's size limit.
+# backend/tests/test_deploy_config.py checks the two lists stay in step.
+fastapi>=0.115
+python-multipart>=0.0.9  # form and file uploads
+email-validator>=2.0     # EmailStr fields
+httpx>=0.27              # SMS provider calls
 pymongo>=4.13
 pydantic-settings>=2.6
 pyjwt>=2.9

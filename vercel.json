@@ -1,11 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run build",
+  "buildCommand": "npm run build && rm -rf frontend/node_modules node_modules",
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.py": {
       "maxDuration": 60,
-      "excludeFiles": "{frontend/**,node_modules/**,exports/**,.github/**,.claude/**,backend/.venv/**,backend/tests/**,backend/storage/**,**/__pycache__/**,**/.pytest_cache/**,*.xlsx,*.cjs,*.md,missing_keys.json,render.yaml}"
+      "excludeFiles": "{frontend/**,node_modules/**,**/node_modules/**,.venv/**,**/.venv/**,exports/**,.github/**,.claude/**,backend/.venv/**,backend/tests/**,backend/storage/**,**/__pycache__/**,**/.pytest_cache/**,*.xlsx,*.cjs,*.md,missing_keys.json,render.yaml}"
     }
   },
   "rewrites": [
