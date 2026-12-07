@@ -66,7 +66,6 @@ const Messages = lazy(() => import('./pages/Messages'))
 const Notifications = lazy(() => import('./pages/Notifications'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Settings = lazy(() => import('./pages/settings/Settings'))
-const Targets = lazy(() => import('./pages/Targets'))
 const Users = lazy(() => import('./pages/Users'))
 const VillageDetail = lazy(() => import('./pages/VillageDetail'))
 const Villages = lazy(() => import('./pages/Villages'))
@@ -114,11 +113,6 @@ function FieldWorkerOnly({ children }) {
   return isFieldWorker(user) ? children : <Navigate to="/" replace />
 }
 
-function VolunteerOnly({ children }) {
-  const { user } = useAuth()
-  return user?.role === 'volunteer' ? children : <Navigate to="/" replace />
-}
-
 export default function App() {
   return (
     <AuthProvider>
@@ -151,7 +145,6 @@ export default function App() {
             <Route path="field" element={<RoleSwitch stakeholder={<FieldRecords />} volunteer={<VolunteerFieldRecords />} />} />
             <Route path="volunteers" element={<StakeholderOnly><Volunteers /></StakeholderOnly>} />
             <Route path="volunteers/:id" element={<StakeholderOnly><VolunteerDetail /></StakeholderOnly>} />
-            <Route path="targets" element={<VolunteerOnly><Targets /></VolunteerOnly>} />
             <Route path="users" element={<StakeholderOnly><Users /></StakeholderOnly>} />
             <Route path="master" element={<StakeholderOnly><MasterData /></StakeholderOnly>} />
             <Route path="villages" element={<StakeholderOnly><Villages /></StakeholderOnly>} />

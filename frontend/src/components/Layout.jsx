@@ -18,7 +18,6 @@ import {
   Phone,
   PhoneCall,
   Settings,
-  Target,
   UserCog,
   Users,
   X,
@@ -94,7 +93,6 @@ const VOLUNTEER_NAV = [
     items: [
       { to: '/', label: 'Attendance', icon: ClipboardCheck, end: true },
       { to: '/field', label: 'Visits', icon: ClipboardList },
-      { to: '/targets', label: 'Targets', icon: Target },
       { to: '/girls', label: 'Girls', icon: Users },
       { to: '/events', label: 'Events', icon: CalendarDays },
     ],

@@ -1,5 +1,6 @@
 """In-app notifications and Stakeholder announcements (PRD 4.15)."""
 
+from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
@@ -14,6 +15,14 @@ from app.utils.dates import utcnow
 from app.utils.mongo import ObjectIdStr, get_or_404, oid, oids, paginate
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
+VOLUNTEER_NOTIFICATION_RETENTION = timedelta(days=14)
+
+
+def _notification_query(user: dict) -> dict:
+    query = {"user_id": user["_id"]}
+    if user.get("role") == Role.VOLUNTEER.value:
+        query["created_at"] = {"$gte": utcnow() - VOLUNTEER_NOTIFICATION_RETENTION}
+    return query
 
 
 class Announcement(BaseModel):
@@ -27,19 +36,20 @@ class Announcement(BaseModel):
 
 @router.get("")
 async def my_notifications(db: Db, user: CurrentUser, pg: Pagination, unread_only: bool = False, type: str | None = None):
-    query: dict = {"user_id": user["_id"]}
+    base_query = _notification_query(user)
+    query = {**base_query}
     if unread_only:
         query["is_read"] = False
     if type:
         query["type"] = type
     page = await paginate(db[c.NOTIFICATIONS], query, pg.page, pg.page_size, sort=[("created_at", -1)])
-    page["unread"] = await db[c.NOTIFICATIONS].count_documents({"user_id": user["_id"], "is_read": False})
+    page["unread"] = await db[c.NOTIFICATIONS].count_documents({**base_query, "is_read": False})
     return page
 
 
 @router.get("/unread-count")
 async def unread_count(db: Db, user: CurrentUser):
-    return {"unread": await db[c.NOTIFICATIONS].count_documents({"user_id": user["_id"], "is_read": False})}
+    return {"unread": await db[c.NOTIFICATIONS].count_documents({**_notification_query(user), "is_read": False})}
 
 
 @router.post("/{notification_id}/read")
