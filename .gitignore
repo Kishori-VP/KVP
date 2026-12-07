@@ -23,3 +23,10 @@ Thumbs.db
 backend/storage/
 exports/
 .claude/
+
+# Combined env file generated for Vercel (holds secrets)
+.env.*
+!.env.example
+
+# User credential exports (never commit)
+KVP_User_Credentials.xlsx

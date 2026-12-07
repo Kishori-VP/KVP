@@ -1,0 +1,19 @@
+# Python dependencies for the Vercel function (api/index.py). Keep identical to backend/requirements.txt;
+# backend/tests/test_deploy_config.py fails if they drift apart.
+fastapi[standard]>=0.115
+pymongo>=4.13
+pydantic-settings>=2.6
+pyjwt>=2.9
+pwdlib[argon2]>=0.2
+cryptography>=43
+openpyxl>=3.1
+fpdf2>=2.8
+Pillow>=10  # media thumbnails (also required by fpdf2)
+python-docx>=1.1
+uharfbuzz>=0.41
+tzdata>=2024.1
+pywebpush>=2.0
+
+# Stakeholder-only Gemini RAG assistant
+langchain-core>=1.0
+langchain-google-genai>=4.0

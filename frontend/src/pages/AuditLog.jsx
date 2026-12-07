@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import { Card, ErrorBox, Input, Modal, PageHeader, Pagination, Select, Spinner, Table } from '../components/ui'
 import { fmtDateTime, humanize } from '../lib/format'
-import { useFetch } from '../lib/hooks'
+import { useFetch, useUrlState } from '../lib/hooks'
 import { t } from '../lib/i18n'
 
-const ACTIONS = ['create', 'update', 'delete', 'approve', 'reject', 'reassign', 'revise', 'verify', 'login', 'import', 'config_change', 'status_change', 'export']
-const ENTITIES = ['user', 'girl', 'external_girl', 'external_call', 'case', 'event', 'event_report', 'home_visit', 'activity_report', 'target', 'village', 'group', 'taluka', 'contact', 'setting', 'lookup', 'provider_config', 'report', 'report_template', 'report_schedule', 'media', 'message', 'master_data']
+const ACTIONS = ['create', 'update', 'delete', 'approve', 'reject', 'reassign', 'unassign', 'revise', 'verify', 'check_in', 'check_out', 'login', 'import', 'config_change', 'status_change', 'export']
+const ENTITIES = ['user', 'attendance', 'girl', 'external_girl', 'external_call', 'case', 'event', 'event_report', 'home_visit', 'activity_report', 'target', 'village', 'group', 'taluka', 'contact', 'setting', 'lookup', 'provider_config', 'report', 'report_template', 'report_schedule', 'media', 'message', 'master_data']
 
 export default function AuditLog() {
-  const [f, setF] = useState({ action: '', entity_type: '', start_date: '', end_date: '' })
-  const [page, setPage] = useState(1)
+  const [f, setF] = useUrlState('f', { action: '', entity_type: '', start_date: '', end_date: '' })
+  const [page, setPage] = useUrlState('page', 1)
   const [detail, setDetail] = useState(null)
   const { data, error, loading } = useFetch('/audit-logs', { ...f, page, page_size: 50 })
   const set = (k, v) => { setF({ ...f, [k]: v }); setPage(1) }

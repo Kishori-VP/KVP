@@ -6,6 +6,7 @@ pwdlib[argon2]>=0.2
 cryptography>=43
 openpyxl>=3.1
 fpdf2>=2.8
+Pillow>=10  # media thumbnails (also required by fpdf2)
 python-docx>=1.1
 uharfbuzz>=0.41
 tzdata>=2024.1

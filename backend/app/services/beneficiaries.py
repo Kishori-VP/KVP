@@ -142,12 +142,16 @@ def match_score(candidate: dict, probe: dict, cfg: dict) -> tuple[float, dict]:
     return round(score / total_w, 3), details
 
 
-async def find_duplicates(db: AsyncDatabase, probe: dict, exclude_id: ObjectId | None = None, limit: int = 10) -> list:
-    """probe uses storage shape: name, village_id (ObjectId), dob (date), household{}, _age (int)."""
+async def find_duplicates(db: AsyncDatabase, probe: dict, exclude_id: ObjectId | None = None, limit: int = 10,
+                          scope: dict | None = None) -> list:
+    """probe uses storage shape: name, village_id (ObjectId), dob (date), household{}, _age (int).
+
+    scope is an extra Mongo filter (e.g. village_scope(user)) so a volunteer is never shown girls
+    from villages she cannot access, even if village_id is removed from the matching fields."""
     cfg = await get_setting(db, "duplicate_matching")
     if not probe.get("name"):
         return []
-    query: dict = {"is_deleted": {"$ne": True}}
+    query: dict = {"is_deleted": {"$ne": True}, **(scope or {})}
     if "village_id" in cfg["fields"] and probe.get("village_id"):
         query["village_id"] = probe["village_id"]
     if exclude_id:

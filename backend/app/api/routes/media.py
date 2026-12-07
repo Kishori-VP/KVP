@@ -176,6 +176,18 @@ async def download(media_id: str, db: Db, user: CurrentUser):
         "Content-Disposition": f"inline; filename*=UTF-8''{quote(name)}", "Cache-Control": "private, max-age=86400"})
 
 
+@router.get("/{media_id}/thumb")
+async def thumbnail(media_id: str, db: Db, user: CurrentUser):
+    """A small JPEG preview for grids. 404 when the file has no preview (PDF, video, HEIC)."""
+    media = await get_or_404(db[c.MEDIA], media_id, "Media")
+    await _can_access(db, user, media)
+    thumb = await storage.read_thumbnail(db, media)
+    if thumb is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No preview for this file")
+    data, content_type = thumb
+    return Response(data, media_type=content_type, headers={"Cache-Control": "private, max-age=604800"})
+
+
 @router.delete("/{media_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_media(media_id: str, db: Db, actor: Stakeholder, reason: Annotated[str, Query(min_length=3)]):
     from app.core.deps import check_can_delete

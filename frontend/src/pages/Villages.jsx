@@ -1,16 +1,14 @@
 import { Plus, Search } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { TalukaSelect } from '../components/pickers'
 import { Badge, Button, Card, ErrorBox, PageHeader, Select, Spinner, StatusBadge, Table } from '../components/ui'
 import { useAuth } from '../lib/auth'
-import { useFetch } from '../lib/hooks'
+import { useFetch, useUrlState } from '../lib/hooks'
 import { TalukaModal, VillageModal } from './MasterData'
 import { t } from '../lib/i18n'
 
 function VillageList() {
-  const nav = useNavigate()
-  const [f, setF] = useState({ taluka_id: '', q: '', status: '' })
+  const [f, setF] = useUrlState('f', { taluka_id: '', q: '', status: '' })
   const [modal, setModal] = useState(null)
   const { data, error, reload } = useFetch('/villages', f)
   return (
@@ -28,7 +26,7 @@ function VillageList() {
       {!data ? <Spinner /> : (
         <>
           <div className="px-3 pt-2 text-xs text-gray-500">{t('{n} villages', { n: data.length })}</div>
-          <Table onRowClick={(v) => nav(`/villages/${v.id}`)} columns={[
+          <Table rowHref={(v) => `/villages/${v.id}`} columns={[
             { key: 'name', label: t('Village'), className: 'font-medium' },
             { key: 'name_mr', label: 'गाव' },
             { key: 'taluka_name', label: t('Taluka') },

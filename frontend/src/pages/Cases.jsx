@@ -1,17 +1,15 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { LookupSelect, VillageSelect, VolunteerSelect } from '../components/pickers'
 import { Card, Checkbox, ErrorBox, PageHeader, Pagination, Select, Spinner, StatusBadge, Table } from '../components/ui'
 import { fmtDate, humanize } from '../lib/format'
-import { useFetch } from '../lib/hooks'
+import { useFetch, useUrlState } from '../lib/hooks'
 import { useAuth } from '../lib/auth'
 import { t } from '../lib/i18n'
 
 export default function Cases() {
-  const nav = useNavigate()
   const { user } = useAuth()
-  const [f, setF] = useState({ status: '', severity: '', category: '', village_id: '', assigned_to: '', overdue: false, stale: false, open_only: true })
-  const [page, setPage] = useState(1)
+  const [f, setF] = useUrlState('f', { status: '', severity: '', category: '', village_id: '', assigned_to: '', overdue: false, stale: false, open_only: true })
+  const [page, setPage] = useUrlState('page', 1)
   const set = (k, v) => { setF((p) => ({ ...p, [k]: v })); setPage(1) }
   const { data, error, loading } = useFetch('/cases', { ...f, overdue: f.overdue || '', stale: f.stale || '', open_only: f.open_only || '', page, page_size: 25 })
   return (
@@ -34,7 +32,7 @@ export default function Cases() {
         {loading && !data ? <Spinner /> : (
           <>
             <Table
-              onRowClick={(r) => nav(`/cases/${r.id}`)}
+              rowHref={(r) => `/cases/${r.id}`}
               columns={[
                 { key: 'case_code', label: t('Case'), className: 'font-medium whitespace-nowrap' },
                 { key: 'girl_code', label: t('Girl ID') },

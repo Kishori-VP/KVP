@@ -1,14 +1,14 @@
-import { CalendarRange, ChevronLeft, ChevronRight, Plus, RefreshCw } from 'lucide-react'
+import { CalendarRange, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { GroupedBars } from '../components/charts'
 import MonthlyMeetingPlanner from '../components/MonthlyMeetingPlanner'
 import { GroupMultiSelect, LookupSelect, VillageSelect, VolunteerSelect } from '../components/pickers'
 import { Button, Card, Checkbox, ErrorBox, Field, Input, Modal, PageHeader, Pagination, Select, Spinner, StatusBadge, Table, Tabs, Textarea, cx } from '../components/ui'
 import api from '../lib/api'
-import { fmtDate, fmtDateTime, humanize, todayISO } from '../lib/format'
-import { lookupLabel, useAction, useFetch, useLookups } from '../lib/hooks'
-import { locale, t } from '../lib/i18n'
+import { fmtDateTime, todayISO } from '../lib/format'
+import { lookupLabel, useAction, useFetch, useLookups, useUrlState } from '../lib/hooks'
+import { locale, localName, t } from '../lib/i18n'
 import { isFieldWorker, useAuth } from '../lib/auth'
 
 export function EventForm({ onSaved, onCancel }) {
@@ -137,8 +137,16 @@ function CalendarView({ villageId }) {
   )
 }
 
+/** First and last day of the current month (yyyy-mm-dd), so this view covers the same days as the calendar. */
+function currentMonthRange() {
+  const now = new Date()
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+  const ym = todayISO().slice(0, 7)
+  return { start_date: `${ym}-01`, end_date: `${ym}-${String(last).padStart(2, '0')}` }
+}
+
 function PlannedVsConducted() {
-  const [range, setRange] = useState({ start_date: todayISO().slice(0, 7) + '-01', end_date: todayISO(), group_by: 'month' })
+  const [range, setRange] = useState({ ...currentMonthRange(), group_by: 'month' })
   const { data } = useFetch('/events/planned-vs-conducted', range)
   return (
     <Card title={t('Planned vs conducted')} actions={<>
@@ -150,7 +158,7 @@ function PlannedVsConducted() {
         <>
           <div className="mb-3 text-sm text-gray-700">
             {t('Planned')} <b>{data.totals.planned}</b> · {t('conducted as planned')} <b>{data.totals.conducted_as_planned}</b> · {t('unplanned conducted')} <b>{data.totals.unplanned_conducted}</b> ·
-            {' '}{t('cancelled')} <b>{data.totals.cancelled}</b> · {t('overdue')} <b>{data.totals.overdue}</b> · {t('completion rate')} <b>{data.totals.completion_rate != null ? `${Math.round(data.totals.completion_rate * 100)}%` : '—'}</b>
+            {' '}{t('cancelled')} <b>{data.totals.cancelled}</b> · {t('ongoing')} <b>{data.totals.ongoing ?? 0}</b> · {t('overdue')} <b>{data.totals.overdue}</b> · {t('completion rate')} <b>{data.totals.completion_rate != null ? `${Math.round(data.totals.completion_rate * 100)}%` : '—'}</b>
           </div>
           <GroupedBars data={data.rows} xKey="label" series={[{ key: 'planned', label: t('Planned') }, { key: 'conducted', label: t('Conducted') }, { key: 'cancelled', label: t('Cancelled') }]} />
         </>
@@ -166,9 +174,9 @@ export default function Events() {
   const isReadOnly = user?.role === 'admin_2'
   const canCreate = !isReadOnly
   const types = useLookups('event_type')
-  const [tab, setTab] = useState('list')
-  const [f, setF] = useState({ status: '', village_id: '', event_type: '' })
-  const [page, setPage] = useState(1)
+  const [tab, setTab] = useUrlState('tab', 'list')
+  const [f, setF] = useUrlState('f', { status: '', village_id: '', event_type: '' })
+  const [page, setPage] = useUrlState('page', 1)
   const [creating, setCreating] = useState(false)
   const [planning, setPlanning] = useState(false)
   const { data, error, loading, reload } = useFetch(tab === 'list' ? '/events' : null, { ...f, page, page_size: 25 })
@@ -200,9 +208,10 @@ export default function Events() {
           <ErrorBox message={error} />
           {loading && !data ? <Spinner /> : (
             <>
-              <Table onRowClick={(r) => nav(`/events/${r.id}`)} columns={[
+              <Table rowHref={(r) => `/events/${r.id}`} columns={[
                 { key: 'start_at', label: t('When'), render: (r) => fmtDateTime(r.start_at), className: 'whitespace-nowrap' },
                 { key: 'title', label: t('Event'), className: 'font-medium' },
+                { key: 'village', label: t('Village'), render: (r) => localName(r.village) || '—' },
                 { key: 'event_type', label: t('Type'), render: (r) => lookupLabel(types, r.event_type) },
                 { key: 'display_status', label: t('Status'), render: (r) => <StatusBadge value={r.display_status} /> },
                 { key: 'att', label: t('Present / expected'), render: (r) => `${r.attendance_summary.total_present} / ${r.expected_participants || '—'}` },

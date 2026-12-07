@@ -58,7 +58,7 @@ async def timeseries(db: AsyncDatabase, start: date, end: date, unit: Unit,
 
     meeting_types = set(await meeting_event_types(db))
     meeting_days = set()
-    async for ev in db[c.EVENTS].find({**_scope(volunteer_id, village_ids, "responsible_volunteer_id"),
+    async for ev in db[c.EVENTS].find({**_scope(volunteer_id, village_ids, "responsible_volunteer_id"), "is_deleted": {"$ne": True},
                                        "start_at": {"$gte": ls, "$lt": le}},
                                       {"start_at": 1, "status": 1, "event_type": 1, "attendance": 1,
                                        "responsible_volunteer_id": 1, "planned": 1, "end_at": 1}):

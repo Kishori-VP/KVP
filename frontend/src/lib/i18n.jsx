@@ -30,8 +30,36 @@ export function getLang() {
 }
 
 /** Translate `text`; `{name}` placeholders are filled from `vars`. */
+/**
+ * Count strings with a different wording for exactly one ("1 girls" → "1 girl").
+ * Keyed by the plural English text; values per language.
+ */
+const SINGULAR = {
+  '{n} girls': { en: '{n} girl', mr: '{n} मुलगी' },
+  '{n} calls': { en: '{n} call', mr: '{n} कॉल' },
+  '{n} villages': { en: '{n} village', mr: '{n} गाव' },
+  '{n} groups': { en: '{n} group', mr: '{n} गट' },
+  '{n} files': { en: '{n} file', mr: '{n} फाइल' },
+  '{n} children': { en: '{n} child', mr: '{n} मूल' },
+  '{n} working days': { en: '{n} working day', mr: '{n} कामाचा दिवस' },
+  '{n} girls reached': { en: '{n} girl reached', mr: '{n} मुलीपर्यंत पोहोच' },
+  '{n} event attendances': { en: '{n} event attendance', mr: '{n} कार्यक्रम उपस्थिती' },
+  '{n} events this month': { en: '{n} event this month', mr: 'या महिन्यात {n} कार्यक्रम' },
+  '{n} villages unmapped.': { en: '{n} village unmapped.', mr: '{n} गाव नकाशावर नाही.' },
+  '{n} meetings created for {month}.': { en: '{n} meeting created for {month}.', mr: '{month} साठी {n} बैठक तयार केली.' },
+  '{n} open case(s)': { en: '{n} open case', mr: null },
+  '{n} missing day(s)': { en: '{n} missing day', mr: null },
+  '{n} day(s) overdue': { en: '{n} day overdue', mr: null },
+  '{n} Volunteer(s)': { en: '{n} Volunteer', mr: null },
+  '{n} photo(s) could not be uploaded. Reopen the visit and try again when connected.': {
+    en: '{n} photo could not be uploaded. Reopen the visit and try again when connected.', mr: null },
+}
+
+const isOne = (n) => n !== undefined && n !== null && Number(String(n).replace(/[,\s]/g, '')) === 1
+
 export function t(text, vars) {
-  let out = DICTS[current]?.[text] ?? text
+  const one = vars && isOne(vars.n) ? SINGULAR[text]?.[current] : null
+  let out = one ?? DICTS[current]?.[text] ?? text
   if (vars) out = out.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m))
   return out
 }

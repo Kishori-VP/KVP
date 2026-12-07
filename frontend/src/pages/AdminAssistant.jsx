@@ -148,19 +148,21 @@ export default function AdminAssistant() {
     if (!reindexing) runSync(force)
   }
 
-  async function handleSend(event) {
+  async function handleSend(event, retryPrompt) {
     event?.preventDefault()
 
-    const prompt = question.trim()
+    const prompt = (retryPrompt ?? question).trim()
     if (!prompt || busy) return
 
+    // On "Try again", drop the failed attempt (its question and the error reply) before resending.
+    const base = retryPrompt ? messages.slice(0, -2) : messages
     const history = [
-      ...messages,
+      ...base,
       { role: 'user', content: prompt },
     ]
 
     setMessages(history)
-    setQuestion('')
+    if (!retryPrompt) setQuestion('')
     setBusy(true)
     setError('')
 
@@ -184,13 +186,16 @@ export default function AdminAssistant() {
         },
       ])
     } catch (err) {
-      setError(errorMessage(err))
+      const status = err?.response?.status
+      const retryable = !err?.response || [429, 502, 503, 504].includes(status)
+      setError('')
       setMessages((previous) => [
         ...previous,
         {
           role: 'assistant',
-          content:
-            'I could not complete that request. Check the error shown below and try again.',
+          content: errorMessage(err),
+          failed: true,
+          retryPrompt: retryable ? prompt : null,
         },
       ])
     } finally {
@@ -392,9 +397,20 @@ export default function AdminAssistant() {
                   </div>
                 )}
 
-                <div className="whitespace-pre-wrap break-words">
-                  {readableAnswer(message.content)}
+                <div className={`whitespace-pre-wrap break-words ${message.failed ? 'text-red-800' : ''}`}>
+                  {message.failed ? message.content : readableAnswer(message.content)}
                 </div>
+
+                {message.retryPrompt && index === messages.length - 1 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleSend(null, message.retryPrompt)}
+                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-brand-200 px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3 w-3" /> {t('Try again')}
+                  </button>
+                )}
 
                 {message.sources?.length > 0 && (
                   <div className="mt-2 border-t border-gray-100 pt-2 text-[10px] text-gray-500">
@@ -474,7 +490,7 @@ export default function AdminAssistant() {
               : t('Open Ask AI')
         }
         aria-expanded={open && !minimized}
-        className="ml-auto flex h-14 items-center gap-2 rounded-full bg-brand-700 px-4 text-white shadow-xl transition hover:-translate-y-0.5 hover:bg-brand-800 focus:outline-none focus:ring-4 focus:ring-brand-200"
+        className="ml-auto flex h-12 w-12 items-center justify-center gap-2 rounded-full bg-brand-700 text-white shadow-xl sm:h-14 sm:w-auto sm:px-4 transition hover:-translate-y-0.5 hover:bg-brand-800 focus:outline-none focus:ring-4 focus:ring-brand-200"
       >
         {minimized ? (
           <Maximize2 className="h-5 w-5" />
@@ -484,7 +500,7 @@ export default function AdminAssistant() {
           <Bot className="h-6 w-6" />
         )}
 
-        <span className="text-sm font-semibold">
+        <span className="sr-only text-sm font-semibold sm:not-sr-only">
           {minimized
             ? t('Restore Ask AI')
             : open

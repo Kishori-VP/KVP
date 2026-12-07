@@ -23,7 +23,7 @@ from app.schemas.external_girls import (
     ExternalGirlUpdate,
 )
 from app.services import audit
-from app.utils.dates import day_range, to_dt, utcnow
+from app.utils.dates import day_range, to_dt, today_local, utcnow
 from app.utils.mongo import ObjectIdStr, diff, get_or_404, oid, paginate, serialize
 from app.utils.translit import to_latin
 
@@ -35,8 +35,10 @@ async def recompute_call_summary(db, girl_id):
     gid = oid(girl_id)
     executed_filter = {"external_girl_id": gid, "status": {"$ne": "planned"}}
     total_calls = await db[c.EXTERNAL_CALLS].count_documents(executed_filter)
+    # Call dates are stored as UTC midnight of the local (India) date, so compare with today's date,
+    # not the current time: before 05:30 IST "now" is still yesterday in UTC and today's calls were skipped.
     cursor = db[c.EXTERNAL_CALLS].find(
-        {"external_girl_id": gid, "status": {"$ne": "planned"}, "call_date": {"$lte": now}}
+        {"external_girl_id": gid, "status": {"$ne": "planned"}, "call_date": {"$lte": to_dt(today_local())}}
     ).sort([("call_date", -1), ("created_at", -1)]).limit(1)
     calls = await cursor.to_list(1)
     if calls:

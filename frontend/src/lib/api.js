@@ -88,7 +88,16 @@ api.interceptors.response.use(
 const SERVER_MESSAGES = [
   [/^Taluka (.+) already exists in (.+) district$/, 'Taluka {name} already exists in {district} district', ['name', 'district']],
   [/^(.+) is already in the external girls list \((.*)\)$/, '{name} is already in the external girls list ({place})', ['name', 'place']],
+  [/^Date of birth gives an age of (-?\d+)\. A girl must be (\d+) to (\d+) years old; check the year\.$/,
+    'Date of birth gives an age of {age}. A girl must be {min} to {max} years old; check the year.', ['age', 'min', 'max']],
 ]
+
+/** Readable name of a request field in validation errors ("household.phone" → "Family mobile"). */
+const FIELD_LABELS = {
+  phone: 'Mobile', 'household.phone': 'Family mobile', alt_phone: 'Alternate mobile', mobile: 'Mobile',
+  alternate_mobile: 'Alternate number', alternate_phone: 'Alternate mobile', 'contact.alternate_phone': 'Alternate mobile',
+  dob: 'Date of birth', standard: 'Class / standard', age: 'Age (years)', name: 'Name',
+}
 
 /** Human-readable message from a FastAPI error response, in the chosen language when a translation exists. */
 export function errorMessage(err) {
@@ -98,6 +107,7 @@ export function errorMessage(err) {
 
   const cleanMsg = (msg) => {
     if (typeof msg !== 'string') return msg
+    msg = msg.replace(/^Value error, /, '')
     if (msg.includes("String should match pattern '^[6-9]")) {
       return t('Mobile number must be a valid 10-digit number starting with 6, 7, 8, or 9')
     }
@@ -111,8 +121,10 @@ export function errorMessage(err) {
   if (typeof detail === 'string') return cleanMsg(detail)
   if (Array.isArray(detail)) {
     return detail.map((d) => {
-      const field = (d.loc || []).slice(1).join('.') || 'field'
-      return `${field}: ${cleanMsg(d.msg)}`
+      const field = (d.loc || []).slice(1).join('.')
+      // Model-level checks (e.g. date of birth) carry no field name; their message says it all.
+      if (!field) return cleanMsg(d.msg)
+      return `${t(FIELD_LABELS[field] || field)}: ${cleanMsg(d.msg)}`
     }).join('; ')
   }
   if (detail.validation_errors) return detail.validation_errors.map(cleanMsg).join('; ')

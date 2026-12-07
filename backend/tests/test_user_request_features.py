@@ -223,7 +223,8 @@ def test_home_visit_cooldown_api(client, admin, mongo):
 
 
 def test_events_list_sorted_by_date_for_every_filter(client, admin):
+    """Newest first, except upcoming/today, which list the soonest event first."""
     for status in (None, "upcoming", "today", "ongoing", "overdue", "completed", "cancelled"):
         params = {"page_size": 100, **({"status": status} if status else {})}
         starts = [e["start_at"] for e in ok(client.get(f"{API}/events", headers=admin, params=params))["items"]]
-        assert starts == sorted(starts), status
+        assert starts == sorted(starts, reverse=status not in ("upcoming", "today")), status

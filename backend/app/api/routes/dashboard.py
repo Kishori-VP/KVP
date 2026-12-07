@@ -11,7 +11,7 @@ from app.db import collections as c
 from app.services import activity, metrics
 from app.services.alerts import compute_alerts
 from app.services.beneficiaries import OPEN_CASE_STATUSES, birth_year_range_for_band
-from app.services.events import NOT_ONGOING, local_day_bounds
+from app.services.events import not_ongoing, local_day_bounds
 from app.services.targets import with_progress
 from app.utils.dates import PeriodType, period_bounds, to_dt, today_local, utcnow
 from app.utils.mongo import ObjectIdStr, oid, serialize
@@ -26,6 +26,10 @@ async def _village_scope(db, taluka_id: str | None, village_id: str | None) -> l
     if taluka_id:
         return [v["_id"] async for v in db[c.VILLAGES].find({"taluka_id": oid(taluka_id)}, {"_id": 1})]
     return None
+
+
+HAS_VILLAGE = {"$or": [{"village_ids.0": {"$exists": True}}, {"village_id": {"$ne": None}}]}
+NO_VILLAGE = {"$nor": [{"village_ids.0": {"$exists": True}}, {"village_id": {"$ne": None}}]}
 
 
 def _vmatch(village_ids: list | None, field: str = "village_id") -> dict:
@@ -74,12 +78,15 @@ async def summary(
         "districts": len(await db[c.TALUKAS].distinct("district", {"_id": {"$in": talukas}})),
         "kishori_groups": await db[c.GROUPS].count_documents({"group_type": "kishori", "is_active": True, **_vmatch(vids)}),
         "bal_panchayat_groups": await db[c.GROUPS].count_documents({"group_type": "bal_panchayat", "is_active": True, **_vmatch(vids)}),
-        "active_volunteers": await db[c.USERS].count_documents(field_workers({"is_active": True, **_vmatch(vids, "village_ids")})),
+        # Same definition as the reports: an active field worker with at least one assigned village.
+        # Accounts with no village (e.g. test or not-yet-placed users) are counted as unassigned instead.
+        "active_volunteers": await db[c.USERS].count_documents(field_workers(
+            {"is_active": True, **(_vmatch(vids, "village_ids") if vids is not None else HAS_VILLAGE)})),
         "unassigned_volunteers": await db[c.USERS].count_documents(
-            field_workers({"is_active": True, "village_id": None})) if vids is None else 0,
+            field_workers({"is_active": True, **NO_VILLAGE})) if vids is None else 0,
         "events_conducted": await db[c.EVENTS].count_documents({"status": "completed", "start_at": {"$gte": ls, "$lt": le}, **_vmatch(vids)}),
         "events_upcoming": await db[c.EVENTS].count_documents({"status": "scheduled", "end_at": {"$gte": now}, **_vmatch(vids)}),
-        "events_overdue": await db[c.EVENTS].count_documents({"status": "scheduled", "end_at": {"$lt": now}, **NOT_ONGOING, **_vmatch(vids)}),
+        "events_overdue": await db[c.EVENTS].count_documents({"status": "scheduled", "end_at": {"$lt": now}, **not_ongoing(), **_vmatch(vids)}),
         "home_visits": act["home_visits"],
         "group_meetings": act["group_meetings"],
         "girls_reached": act["girls_covered"],
@@ -281,20 +288,21 @@ async def drilldown(
     if level == "district":
         for d in await db[c.TALUKAS].distinct("district"):
             tids = [t["_id"] async for t in db[c.TALUKAS].find({"district": d}, {"_id": 1})]
-            vids = [v["_id"] async for v in db[c.VILLAGES].find({"taluka_id": {"$in": tids}}, {"_id": 1})]
+            vids = [v["_id"] async for v in db[c.VILLAGES].find({"taluka_id": {"$in": tids}, "status": "active"}, {"_id": 1})]
             rows.append({"id": d, "name": d, "talukas": len(tids), "villages": len(vids), **await village_metrics(vids),
                          "next_level": "taluka"})
     elif level == "taluka":
         q = {"district": parent_id} if parent_id else {}
         async for t in db[c.TALUKAS].find(q).sort("name", 1):
-            vids = [v["_id"] async for v in db[c.VILLAGES].find({"taluka_id": t["_id"]}, {"_id": 1})]
+            vids = [v["_id"] async for v in db[c.VILLAGES].find({"taluka_id": t["_id"], "status": "active"}, {"_id": 1})]
             rows.append({"id": str(t["_id"]), "name": t["name"], "name_mr": t.get("name_mr"), "villages": len(vids),
                          **await village_metrics(vids), "next_level": "village"})
     elif level == "village":
-        q = {"taluka_id": oid(parent_id)} if parent_id else {}
+        # Active villages only, the same set the headline "Villages" tile counts.
+        q = {"status": "active", **({"taluka_id": oid(parent_id)} if parent_id else {})}
         async for v in db[c.VILLAGES].find(q).sort("name", 1):
             rows.append({"id": str(v["_id"]), "name": v["name"], "name_mr": v.get("name_mr"),
-                         "groups": await db[c.GROUPS].count_documents({"village_id": v["_id"], "group_type": "kishori"}),
+                         "groups": await db[c.GROUPS].count_documents({"village_id": v["_id"], "group_type": "kishori", "is_active": True}),
                          "volunteers": await db[c.USERS].count_documents(field_workers({"village_ids": v["_id"], "is_active": True})),
                          "activity_status": statuses.get(v["_id"], {}).get("status"),
                          **await village_metrics([v["_id"]]), "next_level": "group|volunteer"})

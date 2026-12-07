@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import api, { clean, errorMessage } from './api'
 import { getLang } from './i18n'
 
@@ -35,6 +36,53 @@ export function useFetch(url, params = null, { enabled = true } = {}) {
   return { data, error, loading, reload: load, setData }
 }
 
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+const decode = (raw, like) => {
+  if (typeof like === 'string' || like === undefined || like === null) return raw
+  try { return JSON.parse(raw) } catch { return like }
+}
+const encode = (v) => (typeof v === 'string' ? v : JSON.stringify(v))
+
+/**
+ * Like useState, but kept in the address bar so a list's page, filters and tab survive a refresh,
+ * the back button and a shared link. An object keeps each field as its own query parameter
+ * (?status=cancelled&village_id=…); anything else uses `name` (?page=2). Values equal to the
+ * initial value are left out of the URL.
+ */
+export function useUrlState(name, initial) {
+  const [params, setParams] = useSearchParams()
+  const [init] = useState(initial)
+  const read = useCallback((p) => {
+    if (!isPlainObject(init)) {
+      const raw = p.get(name)
+      return raw === null ? init : decode(raw, init)
+    }
+    const out = { ...init }
+    for (const k of Object.keys(init)) {
+      const raw = p.get(k)
+      if (raw !== null) out[k] = decode(raw, init[k])
+    }
+    return out
+  }, [name, init])
+  const keys = isPlainObject(init) ? Object.keys(init) : [name]
+  const snapshot = JSON.stringify(keys.map((k) => params.get(k)))
+  const value = useMemo(() => read(params), [snapshot, read]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const set = useCallback((next) => {
+    // Start from the live URL, not the last render, so two setters in one click both stick.
+    const p = new URLSearchParams(window.location.search)
+    const v = typeof next === 'function' ? next(read(p)) : next
+    const entries = isPlainObject(init) ? Object.keys({ ...init, ...v }).map((k) => [k, v[k], init[k]]) : [[name, v, init]]
+    for (const [k, x, d] of entries) {
+      if (same(x ?? '', d ?? '')) p.delete(k)
+      else p.set(k, encode(x ?? ''))
+    }
+    setParams(p, { replace: true })
+  }, [name, init, read, setParams])
+  return [value, set]
+}
+
 /** Run a mutating request with busy/error state. */
 export function useAction() {
   const [busy, setBusy] = useState(false)
@@ -54,22 +102,33 @@ export function useAction() {
   return { busy, error, setError, run }
 }
 
-/** Shared reference data (villages, talukas, lookups, volunteers), cached per page load. */
+/**
+ * Shared reference data (villages, talukas, lookups, volunteers), cached per page load.
+ * Several pickers on one page ask for the same list at the same moment; they share one request
+ * (pending) instead of each sending their own.
+ */
 const cache = new Map()
+const pending = new Map()
+
+function loadRefData(url, params, k) {
+  if (pending.has(k)) return pending.get(k)
+  const p = api.get(url, { params })
+    .then((r) => { cache.set(k, r.data); return r.data })
+    .finally(() => pending.delete(k))
+  pending.set(k, p)
+  return p
+}
+
 export function useRefData(url, params) {
   const k = url + JSON.stringify(params || {})
   const [data, setData] = useState(cache.get(k) || null)
   useEffect(() => {
     let alive = true
     const load = () => {
-      api.get(url, { params }).then((r) => {
-        if (alive) {
-          cache.set(k, r.data)
-          setData(r.data)
-        }
-      }).catch(() => {})
+      loadRefData(url, params, k).then((d) => { if (alive) setData(d) }).catch(() => {})
     }
-    if (!cache.has(k)) load()
+    if (cache.has(k)) setData(cache.get(k))
+    else load()
     const onInvalidate = () => {
       cache.delete(k)
       load()
@@ -85,6 +144,7 @@ export function useRefData(url, params) {
 
 export function invalidateRefData() {
   cache.clear()
+  pending.clear()
   window.dispatchEvent(new Event('ref-data-invalidated'))
 }
 

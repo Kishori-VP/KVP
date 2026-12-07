@@ -91,7 +91,18 @@ async def list_users(
     if q:
         rx = {"$regex": re.escape(q.strip()), "$options": "i"}
         query["$or"] = [{"name": rx}, {"phone": rx}, {"email": rx}]
-    return await paginate(db[c.USERS], query, pg.page, pg.page_size, sort=[("name", 1)])
+    page = await paginate(db[c.USERS], query, pg.page, pg.page_size, sort=[("name", 1)])
+    # Counts per role across every matching user (not just this page), ignoring the role filter so
+    # the summary tiles stay meaningful while one role is selected. Legacy role names are folded in.
+    count_query = {k: v for k, v in query.items() if k != "role"}
+    legacy = {"stakeholder": "super_admin", "admin": "admin_1"}
+    counts = {"super_admin": 0, "admin_1": 0, "admin_2": 0, "volunteer": 0}
+    async for r in await db[c.USERS].aggregate([{"$match": count_query}, {"$group": {"_id": "$role", "n": {"$sum": 1}}}]):
+        key = legacy.get(r["_id"], r["_id"])
+        counts[key] = counts.get(key, 0) + r["n"]
+    counts["field_work"] = await db[c.USERS].count_documents({**count_query, "role": {"$ne": "volunteer"}, "field_worker": True})
+    page["role_counts"] = counts
+    return page
 
 
 @router.get("/{user_id}")

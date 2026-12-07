@@ -4,7 +4,7 @@ import { MediaGrid } from '../components/MediaGallery'
 import { VillageSelect } from '../components/pickers'
 import { Button, Card, ErrorBox, Field, Input, PageHeader, Pagination, Spinner } from '../components/ui'
 import { fmtDateTime, humanize } from '../lib/format'
-import { useFetch } from '../lib/hooks'
+import { useFetch, useUrlState } from '../lib/hooks'
 import { bilingual, t } from '../lib/i18n'
 
 const PAGE_SIZE = 24
@@ -12,8 +12,8 @@ const LINK = { event: (id) => `/events/${id}`, case: (id) => `/cases/${id}`, gir
 
 /** Every photo and file uploaded across the programme. Super Admin and Admin-1 only. */
 export default function MediaLibrary() {
-  const [f, setF] = useState({ village_id: '', start_date: '', end_date: '' })
-  const [page, setPage] = useState(1)
+  const [f, setF] = useUrlState('f', { village_id: '', start_date: '', end_date: '' })
+  const [page, setPage] = useUrlState('page', 1)
   const { data, error, loading } = useFetch('/media/library', { ...f, page, page_size: PAGE_SIZE })
   const set = (k, v) => { setF((p) => ({ ...p, [k]: v })); setPage(1) }
   const filtered = f.village_id || f.start_date || f.end_date

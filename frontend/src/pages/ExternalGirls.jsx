@@ -30,7 +30,7 @@ import {
 import api, { errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { fmtDate, humanize } from '../lib/format'
-import { useAction, useFetch } from '../lib/hooks'
+import { useAction, useFetch, useUrlState } from '../lib/hooks'
 import { t } from '../lib/i18n'
 
 const EDUCATION_OPTIONS = [
@@ -388,9 +388,9 @@ export default function ExternalGirls() {
   const canDelete = user?.role === 'super_admin' || user?.role === 'stakeholder'
 
   // External girls list state
-  const [q, setQ] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
-  const [page, setPage] = useState(1)
+  const [q, setQ] = useUrlState('q', '')
+  const [statusFilter, setStatusFilter] = useUrlState('status', '')
+  const [page, setPage] = useUrlState('page', 1)
 
   // Modals state
   const [girlModal, setGirlModal] = useState(false) // false | 'new' | girl object for editing

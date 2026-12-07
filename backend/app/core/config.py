@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     # Background jobs: alerts, reminders, and scheduled reports (disabled on serverless)
     scheduler_enabled: bool = not IS_VERCEL
     scheduler_interval_seconds: int = 900
+    # On serverless hosts the jobs run when POST/GET /api/v1/internal/run-jobs is called with
+    # "Authorization: Bearer <CRON_SECRET>" (Vercel Cron sends this header itself). Empty = disabled.
+    cron_secret: str = ""
 
     # Web Push notifications
     # Generate keys with: python -m app.seed.generate_vapid

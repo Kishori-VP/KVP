@@ -35,9 +35,20 @@ def event_window(d: date, start: str, end: str | None) -> tuple[datetime, dateti
     return start_at, end_at
 
 
-# A group-tracked meeting (one village meeting covering several groups) is not overdue once its
-# time passes: it stays "ongoing" until every group's meeting is marked done, which completes it.
-NOT_ONGOING = {"track_groups": {"$ne": True}}
+# A group-tracked meeting (one village meeting covering several groups) is not overdue as soon as
+# its time passes: it stays "ongoing" while the groups hold their meetings, and completes once every
+# group is marked done. If groups are still pending this many days after it, it shows as overdue.
+ONGOING_GRACE = timedelta(days=3)
+
+
+def ongoing_cutoff() -> datetime:
+    """Group-tracked meetings that ended before this time are overdue, not ongoing."""
+    return utcnow() - ONGOING_GRACE
+
+
+def not_ongoing() -> dict:
+    """Mongo filter (use with end_at < now) excluding group-tracked meetings still in their grace period."""
+    return {"$nor": [{"track_groups": True, "end_at": {"$gte": ongoing_cutoff()}}]}
 
 
 def groups_pending(ev: dict) -> list:
@@ -52,7 +63,7 @@ def display_status(ev: dict) -> str:
         return ev["status"]
     now = utcnow()
     if ev["end_at"] < now:
-        return "ongoing" if ev.get("track_groups") else "overdue"
+        return "ongoing" if ev.get("track_groups") and ev["end_at"] >= ongoing_cutoff() else "overdue"
     if ev["start_at"].astimezone(local_tz()).date() == today_local():
         return "today"
     return "upcoming"
@@ -65,8 +76,8 @@ def status_query(display: str) -> dict:
     return {
         "completed": {"status": "completed"},
         "cancelled": {"status": "cancelled"},
-        "overdue": {"status": "scheduled", "end_at": {"$lt": now}, **NOT_ONGOING},
-        "ongoing": {"status": "scheduled", "end_at": {"$lt": now}, "track_groups": True},
+        "overdue": {"status": "scheduled", "end_at": {"$lt": now}, **not_ongoing()},
+        "ongoing": {"status": "scheduled", "end_at": {"$lt": now, "$gte": ongoing_cutoff()}, "track_groups": True},
         "upcoming": {"status": "scheduled", "end_at": {"$gte": now}},
         "today": {"status": {"$ne": "cancelled"}, "start_at": {"$gte": today_start, "$lt": tomorrow_start}},
     }[display]

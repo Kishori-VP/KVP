@@ -8,6 +8,11 @@ import { errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { LANGUAGES, t, useLang } from '../lib/i18n'
 
+// Switching language remounts the whole app (see LanguageProvider), which used to clear the form
+// and turn the password back to visible. The draft lives here, outside React state, so it survives;
+// it is only kept in memory and is cleared after a successful login.
+const draft = { identifier: '', password: '', showPassword: true, mode: null }
+
 export default function Login() {
   const { user, login } = useAuth()
   const { lang, setLang } = useLang()
@@ -15,17 +20,25 @@ export default function Login() {
 
   const isSignupPath =
     location.pathname.includes('signup') || location.pathname.includes('register')
-  const [overrideMode, setOverrideMode] = useState(null)
+  const [overrideMode, setOverrideModeState] = useState(draft.mode)
+  const setOverrideMode = (m) => { draft.mode = m; setOverrideModeState(m) }
   const mode = overrideMode ?? (isSignupPath ? 'signup' : 'login')
 
-  const [identifier, setIdentifier] = useState('')
-  const [password, setPassword] = useState('')
+  const [identifier, setIdentifierState] = useState(draft.identifier)
+  const [password, setPasswordState] = useState(draft.password)
   // Shown by default so field staff can check what they typed; the eye button hides it.
-  const [showPassword, setShowPassword] = useState(true)
+  const [showPassword, setShowPasswordState] = useState(draft.showPassword)
+  const setIdentifier = (v) => { draft.identifier = v; setIdentifierState(v) }
+  const setPassword = (v) => { draft.password = v; setPasswordState(v) }
+  const setShowPassword = (fn) => setShowPasswordState((prev) => { const next = typeof fn === 'function' ? fn(prev) : fn; draft.showPassword = next; return next })
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
 
-  if (user) return <Navigate to="/" replace />
+  // Back to the page that sent them here (Protected passes it), or the dashboard.
+  const from = location.state?.from
+  const back = from?.pathname && !['/login', '/signup', '/register', '/home'].includes(from.pathname)
+    ? `${from.pathname}${from.search || ''}${from.hash || ''}` : '/'
+  if (user) return <Navigate to={back} replace />
 
   const submit = async (e) => {
     e.preventDefault()
@@ -33,6 +46,7 @@ export default function Login() {
     setError(null)
     try {
       await login(identifier.trim(), password)
+      Object.assign(draft, { identifier: '', password: '', mode: null })
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -211,8 +225,7 @@ export default function Login() {
                 {t('Volunteer & Stakeholder Registration')}
               </div>
               <p className="text-xs leading-relaxed text-gray-600">
-                To safeguard field records and ensure assigned village access, volunteer and
-                stakeholder accounts are provisioned by SEDT Programme Coordinators.
+                {t('To safeguard field records and ensure assigned village access, volunteer and stakeholder accounts are provisioned by SEDT Programme Coordinators.')}
               </p>
             </div>
 

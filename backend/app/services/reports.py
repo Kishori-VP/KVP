@@ -101,7 +101,7 @@ async def programme_summary(db, start, end, period, scope):
         {"label": "Villages", "value": len(vids)},
         {"label": "Kishori Groups", "value": await db[c.GROUPS].count_documents({"village_id": {"$in": vids}, "group_type": "kishori", "is_active": True})},
         {"label": "Active volunteers", "value": await db[c.USERS].count_documents(field_workers({"village_ids": {"$in": vids}, "is_active": True}))},
-        {"label": "Events planned in period", "value": await db[c.EVENTS].count_documents({"village_id": {"$in": vids}, "planned": True, "start_at": {"$gte": ls, "$lt": le}})},
+        {"label": "Events planned in period", "value": await db[c.EVENTS].count_documents({"is_deleted": {"$ne": True}, "village_id": {"$in": vids}, "planned": True, "start_at": {"$gte": ls, "$lt": le}})},
         {"label": "Open cases (now)", "value": await db[c.CASES].count_documents({"village_id": {"$in": vids}, "status": {"$in": OPEN_CASE_STATUSES}})},
     ]
     return {"summary": summary, "sections": [{"title": "Activity vs previous period", "columns": [
@@ -188,7 +188,7 @@ async def activity_wise(db, start, end, period, scope):
     ls, le = local_day_bounds(start, end)
     labels = await _lookup_labels(db, "event_type")
     agg: dict = {}
-    async for ev in db[c.EVENTS].find({"village_id": {"$in": vids}, "start_at": {"$gte": ls, "$lt": le}}):
+    async for ev in db[c.EVENTS].find({"is_deleted": {"$ne": True}, "village_id": {"$in": vids}, "start_at": {"$gte": ls, "$lt": le}}):
         r = agg.setdefault(ev["event_type"], {"activity": labels.get(ev["event_type"], ev["event_type"]),
                                               "planned": 0, "conducted": 0, "cancelled": 0, "pending": 0,
                                               "girls_attended": 0, "villages": set()})
@@ -289,7 +289,7 @@ async def event_completion(db, start, end, period, scope):
     labels = await _lookup_labels(db, "event_type")
     ls, le = local_day_bounds(start, end)
     rows = []
-    async for ev in db[c.EVENTS].find({"village_id": {"$in": vids}, "start_at": {"$gte": ls, "$lt": le}}).sort("start_at", 1):
+    async for ev in db[c.EVENTS].find({"is_deleted": {"$ne": True}, "village_id": {"$in": vids}, "start_at": {"$gte": ls, "$lt": le}}).sort("start_at", 1):
         att = summarize_attendance(ev)
         rows.append({"date": ev["start_at"].astimezone(local_tz()).date(), "title": ev["title"],
                      "type": labels.get(ev["event_type"], ev["event_type"]), "village": vnames.get(ev["village_id"]),
@@ -358,7 +358,7 @@ async def past_vs_upcoming(db, start, end, period, scope):
                                             "past_actual": past.get(metric, 0), "upcoming_target": 0})
         r["upcoming_target"] += t["target_value"]
     ls, le = local_day_bounds(start, end)
-    planned_past = await db[c.EVENTS].count_documents({"village_id": {"$in": vids}, "planned": True, "start_at": {"$gte": ls, "$lt": le}})
+    planned_past = await db[c.EVENTS].count_documents({"is_deleted": {"$ne": True}, "village_id": {"$in": vids}, "planned": True, "start_at": {"$gte": ls, "$lt": le}})
     rows = [
         {"item": "Events", "past": past["events"], "past_planned": planned_past, "upcoming_planned": upcoming_events},
         {"item": "Home visits", "past": past["home_visits"], "past_planned": None, "upcoming_planned": upcoming_visits},

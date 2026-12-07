@@ -7,7 +7,7 @@ import HandoverModal from '../components/HandoverModal'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { fmtDate } from '../lib/format'
-import { invalidateRefData, useAction, useFetch } from '../lib/hooks'
+import { invalidateRefData, useAction, useFetch, useUrlState } from '../lib/hooks'
 import { localName, t } from '../lib/i18n'
 
 function AddTai({ onClose, onSaved }) {
@@ -44,7 +44,7 @@ function Roster() {
   const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'stakeholder'
   const isReadOnly = user?.role === 'admin_2'
   const nav = useNavigate()
-  const [assigned, setAssigned] = useState('')
+  const [assigned, setAssigned] = useUrlState('assigned', '')
   const [adding, setAdding] = useState(false)
   const [handingOver, setHandingOver] = useState(null)
   const { data, error, reload } = useFetch('/volunteers', { assigned })
@@ -57,7 +57,7 @@ function Roster() {
       {!isReadOnly && <Button size="sm" variant="secondary" icon={ArrowRightLeft} onClick={() => setHandingOver(true)}>{t('Handover village')}</Button>}
       {isSuperAdmin && <Button size="sm" icon={Plus} onClick={() => setAdding(true)}>{t('Add Volunteer')}</Button>}
     </>}>
-      <Table onRowClick={(r) => nav(`/volunteers/${r.id}`)} columns={[
+      <Table rowHref={(r) => `/volunteers/${r.id}`} columns={[
         { key: 'name', label: t('Volunteer'), className: 'font-medium' },
         { key: 'phone', label: t('Mobile') },
         { key: 'village_name', label: t('Village'), render: (r) => r.village_name || <Badge tone="yellow">{t('Not assigned')}</Badge> },
@@ -126,7 +126,7 @@ function Submissions() {
 }
 
 export default function Volunteers() {
-  const [tab, setTab] = useState('roster')
+  const [tab, setTab] = useUrlState('tab', 'roster')
   return (
     <div>
       <PageHeader title={t('Volunteers')} subtitle={t('Field team · multiple village assignment · performance · report submission')} />

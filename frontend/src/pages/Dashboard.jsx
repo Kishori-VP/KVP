@@ -1,11 +1,11 @@
 import 'leaflet/dist/leaflet.css'
-import { AlertTriangle, ChevronRight } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { CircleMarker, MapContainer, TileLayer, Tooltip as MapTooltip } from 'react-leaflet'
 import { Link } from 'react-router-dom'
 import { BarList, GroupedBars, STATUS, TrendChart } from '../components/charts'
 import { TalukaSelect } from '../components/pickers'
-import { Card, ErrorBox, Field, PageHeader, ProgressBar, Select, Spinner, StatTile, StatusBadge, Table, Tabs } from '../components/ui'
+import { Card, ErrorBox, Field, PageHeader, Select, Spinner, StatTile, StatusBadge, Table, Tabs } from '../components/ui'
 import { fmtNum, humanize } from '../lib/format'
 import { useAuth } from '../lib/auth'
 import { useFetch } from '../lib/hooks'
@@ -15,11 +15,26 @@ import VolunteerCheckIn from './VolunteerCheckIn'
 const VILLAGE_STATUS_COLOR = { on_track: STATUS.good, delayed: STATUS.warning, no_recent_activity: STATUS.critical }
 const SEVERITY_COLOR = { critical: STATUS.critical, high: STATUS.serious, medium: STATUS.warning, low: '#898781' }
 
+/** While a filter change loads, keep the old numbers on screen but dimmed, with an "Updating…" note. */
+function Refreshing({ busy, children }) {
+  return (
+    <div className="relative" aria-busy={busy || undefined}>
+      <div className={busy ? 'opacity-50 transition-opacity' : 'transition-opacity'}>{children}</div>
+      {busy && (
+        <span role="status" className="absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-600 shadow-sm">
+          <Loader2 className="h-3 w-3 animate-spin" /> {t('Updating…')}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function Kpis({ taluka, period }) {
-  const { data: s, error } = useFetch('/dashboard/summary', { taluka_id: taluka, period })
+  const { data: s, error, loading } = useFetch('/dashboard/summary', { taluka_id: taluka, period })
   if (error) return <ErrorBox message={error} />
   if (!s) return <Spinner />
   return (
+    <Refreshing busy={loading && Boolean(s)}>
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
       <StatTile label={t('Girls enrolled')} value={fmtNum(s.girls_enrolled)} sub={t('{n} registered', { n: fmtNum(s.girls_total) })} />
       <StatTile label={t('Villages · Talukas')} value={`${s.villages} · ${s.talukas}`} sub={t('{n} district', { n: s.districts })} />
@@ -30,13 +45,15 @@ function Kpis({ taluka, period }) {
       <StatTile label={t('Group meetings')} value={fmtNum(s.group_meetings)} sub={t('{n} event attendances', { n: fmtNum(s.event_attendance) })} />
       <StatTile label={t('Open cases')} value={s.open_cases} sub={t('{n} critical', { n: s.critical_open_cases })} tone={s.critical_open_cases ? 'alert' : undefined} />
     </div>
+    </Refreshing>
   )
 }
 
 function Trends({ taluka }) {
   const [granularity, setGranularity] = useState('monthly')
-  const { data } = useFetch('/dashboard/trends', { taluka_id: taluka, granularity })
+  const { data, loading } = useFetch('/dashboard/trends', { taluka_id: taluka, granularity })
   return (
+    <Refreshing busy={loading && Boolean(data)}>
     <Card
       title={t('Field activity over time')}
       actions={<Select options={['daily', 'weekly', 'monthly']} value={granularity} onChange={(e) => setGranularity(e.target.value)} />}
@@ -54,17 +71,19 @@ function Trends({ taluka }) {
         />
       )}
     </Card>
+    </Refreshing>
   )
 }
 
 function CasesCard({ taluka }) {
-  const { data } = useFetch('/dashboard/cases', { taluka_id: taluka })
+  const { data, loading } = useFetch('/dashboard/cases', { taluka_id: taluka })
   if (!data) return <Card title={t('Open cases')}><Spinner /></Card>
   const severities = ['critical', 'high', 'medium', 'low'].map((s) => ({
     label: humanize(s), value: data.by_severity[s] || 0, color: SEVERITY_COLOR[s],
   }))
   const categories = Object.entries(data.by_category).map(([k, v]) => ({ label: humanize(k), value: v }))
   return (
+    <Refreshing busy={loading && Boolean(data)}>
     <Card title={t('Open cases')} actions={<Link to="/cases" className="text-xs text-brand-700 hover:underline">{t('All cases')}</Link>}>
       <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs text-gray-600">
         <div><div className="text-lg font-semibold text-gray-900">{data.overdue}</div>{t('overdue')}</div>
@@ -86,14 +105,16 @@ function CasesCard({ taluka }) {
         </>
       )}
     </Card>
+    </Refreshing>
   )
 }
 
 function VillagesCard({ taluka }) {
-  const { data } = useFetch('/dashboard/villages', { taluka_id: taluka })
+  const { data, loading } = useFetch('/dashboard/villages', { taluka_id: taluka })
   if (!data) return <Card title={t('Village activity status')}><Spinner /></Card>
   const mapped = data.villages.filter((v) => v.location)
   return (
+    <Refreshing busy={loading && Boolean(data)}>
     <Card title={t('Village activity status')}>
       <div className="mb-3 flex flex-wrap gap-3 text-xs">
         {Object.entries(data.counts).map(([k, n]) => (
@@ -134,18 +155,21 @@ function VillagesCard({ taluka }) {
         />
       </div>
     </Card>
+    </Refreshing>
   )
 }
 
 function HealthCard({ taluka }) {
-  const { data } = useFetch('/dashboard/health', { taluka_id: taluka })
-  const { data: part } = useFetch('/dashboard/participation', { taluka_id: taluka })
+  const { data, loading } = useFetch('/dashboard/health', { taluka_id: taluka })
+  const { data: part, loading: partLoading } = useFetch('/dashboard/participation', { taluka_id: taluka })
   if (!data) return <Card title={t('Health & impact')}><Spinner /></Card>
+  const busy = loading || partLoading
   const anaemia = ['normal', 'mild', 'moderate', 'severe'].map((k) => ({
     label: humanize(k), value: data.anaemia_distribution[k] || 0,
     color: { normal: STATUS.good, mild: STATUS.warning, moderate: STATUS.serious, severe: STATUS.critical }[k],
   }))
   return (
+    <Refreshing busy={busy}>
     <Card title={t('Health & impact indicators')}>
       <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs text-gray-600">
         <div><div className="text-lg font-semibold text-gray-900">{data.hb_screening_coverage_pct ?? 0}%</div>{t('Hb screened')}</div>
@@ -157,11 +181,12 @@ function HealthCard({ taluka }) {
         {t('Age')} 10–14: <b>{data.age_bands['10_14']}</b> · 15–19: <b>{data.age_bands['15_19']}</b> · {t('age unknown')}: <b>{data.age_bands.unknown}</b>
       </div>
     </Card>
+    </Refreshing>
   )
 }
 
 function AlertsCard({ taluka }) {
-  const { data } = useFetch('/dashboard/alerts', { taluka_id: taluka })
+  const { data, loading } = useFetch('/dashboard/alerts', { taluka_id: taluka })
   const [tab, setTab] = useState('unresolved_cases')
   if (!data) return <Card title={t('Alerts')}><Spinner /></Card>
   const tabs = [
@@ -203,19 +228,22 @@ function AlertsCard({ taluka }) {
     ],
   }
   return (
+    <Refreshing busy={loading && Boolean(data)}>
     <Card title={<span className="inline-flex items-center gap-1.5"><AlertTriangle className="h-4 w-4 text-orange-600" /> {t('Alerts')}</span>}>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       <div className="max-h-80 overflow-y-auto">
         <Table rowKey={(r) => r.case_id || r.event_id || r.target_id || r.volunteer_id || r.village_id} columns={cols[tab]} rows={data[tab]} empty={t('No alerts here.')} />
       </div>
     </Card>
+    </Refreshing>
   )
 }
 
 function PastUpcoming({ taluka }) {
-  const { data } = useFetch('/dashboard/past-vs-upcoming', { taluka_id: taluka })
+  const { data, loading } = useFetch('/dashboard/past-vs-upcoming', { taluka_id: taluka })
   if (!data) return <Card title={t('Past vs upcoming')}><Spinner /></Card>
   return (
+    <Refreshing busy={loading && Boolean(data)}>
     <Card title={t('Past activity vs upcoming plans')}>
       <div className="grid gap-4 lg:grid-cols-2">
         <div>
@@ -237,6 +265,7 @@ function PastUpcoming({ taluka }) {
         </div>
       </div>
     </Card>
+    </Refreshing>
   )
 }
 
@@ -245,7 +274,7 @@ const LEVELS = ['district', 'taluka', 'village', 'group', 'girl']
 function Drilldown() {
   const [trail, setTrail] = useState([{ level: 'district', parent: null, label: t('All districts') }])
   const current = trail[trail.length - 1]
-  const { data } = useFetch('/dashboard/drilldown', { level: current.level, parent_id: current.parent })
+  const { data, loading } = useFetch('/dashboard/drilldown', { level: current.level, parent_id: current.parent })
   const next = (row) => {
     const idx = LEVELS.indexOf(current.level)
     if (idx < 0 || idx >= LEVELS.length - 1) return
@@ -255,6 +284,7 @@ function Drilldown() {
     ? Object.keys(data.rows[0]).filter((k) => !['id', 'name', 'name_mr', 'name_en', 'next_level', 'village_id', 'responsible_volunteer_id', 'girl_code', 'last_participation_at'].includes(k))
     : []
   return (
+    <Refreshing busy={loading && Boolean(data)}>
     <Card title={t('Drill-down: district → taluka → village → group → girl')}>
       <div className="mb-3 flex flex-wrap items-center gap-1 text-sm">
         {trail.map((crumb, i) => (
@@ -282,6 +312,7 @@ function Drilldown() {
         </div>
       )}
     </Card>
+    </Refreshing>
   )
 }
 

@@ -15,6 +15,7 @@ from app.api.routes import (
     field,
     girls,
     health,
+    internal,
     master,
     media,
     notifications,
@@ -27,6 +28,7 @@ from app.api.routes import (
 
 api_router = APIRouter()
 api_router.include_router(health.router)
+api_router.include_router(internal.router)  # cron-triggered background jobs (serverless hosting)
 api_router.include_router(ai.router)  # Stakeholder-only Gemini RAG assistant
 api_router.include_router(attendance.router)  # Stakeholder-only volunteer attendance
 api_router.include_router(auth.router)

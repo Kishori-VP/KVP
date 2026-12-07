@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.utils.mongo import ObjectIdStr
+from app.utils.phone import Mobile, Phone, RequiredMobile
 
 
 class GeoPoint(BaseModel):
@@ -88,8 +89,8 @@ class ContactCreate(BaseModel):
     name: str = Field(min_length=2)
     designation: str | None = None
     facility_name: str | None = Field(None, description="For hospital/clinic contacts")
-    mobile: str
-    alternate_mobile: str | None = None
+    mobile: RequiredMobile
+    alternate_mobile: Phone = None
     availability: str | None = Field(None, description="e.g. 'Mon-Sat 10am-5pm'")
     notes: str | None = None
 
@@ -99,8 +100,8 @@ class ContactUpdate(BaseModel):
     name: str | None = None
     designation: str | None = None
     facility_name: str | None = None
-    mobile: str | None = None
-    alternate_mobile: str | None = None
+    mobile: Mobile = None
+    alternate_mobile: Phone = None
     availability: str | None = None
     notes: str | None = None
     is_active: bool | None = None
@@ -121,7 +122,7 @@ class ChildCreate(BaseModel):
     group_id: ObjectIdStr
     name: str = Field(min_length=1)
     standard: str | None = None
-    phone: str | None = None
+    phone: Mobile = None
     gender: str | None = None
     girl_id: ObjectIdStr | None = None
     age: int | None = None
@@ -130,7 +131,7 @@ class ChildCreate(BaseModel):
 class ChildUpdate(BaseModel):
     name: str | None = None
     standard: str | None = None
-    phone: str | None = None
+    phone: Mobile = None
     gender: str | None = None
     girl_id: ObjectIdStr | None = None
     age: int | None = None

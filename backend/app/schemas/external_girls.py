@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from app.utils.dates import today_local
 from app.utils.mongo import ObjectIdStr
+from app.utils.phone import Mobile
 
 CallStatus = Literal["completed", "planned", "unanswered", "busy", "wrong_number"]
 CallPurpose = Literal["routine", "follow_up", "case_follow_up", "enrolment", "health", "counseling", "other"]
@@ -13,8 +14,8 @@ GirlStatus = Literal["active", "follow_up", "closed"]
 class ExternalGirlCreate(BaseModel):
     name: str = Field(min_length=2, max_length=150)
     name_en: str | None = None
-    phone: str | None = Field(None, max_length=15)
-    alt_phone: str | None = None
+    phone: Mobile = None
+    alt_phone: Mobile = None
     age: int | None = Field(None, ge=5, le=45)
     dob: date | None = None
     location: str | None = Field(None, max_length=200)
@@ -30,8 +31,8 @@ class ExternalGirlCreate(BaseModel):
 class ExternalGirlUpdate(BaseModel):
     name: str | None = None
     name_en: str | None = None
-    phone: str | None = None
-    alt_phone: str | None = None
+    phone: Mobile = None
+    alt_phone: Mobile = None
     age: int | None = None
     dob: date | None = None
     location: str | None = None

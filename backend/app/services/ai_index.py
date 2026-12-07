@@ -116,6 +116,27 @@ def provider_error(exc: Exception) -> str:
     return " ".join(detail.split())[:500]
 
 
+def provider_error_kind(exc: Exception) -> str:
+    """'busy' (overloaded / 503), 'quota' (rate or usage limit / 429), 'auth' (bad key or model), or 'other'."""
+    text = provider_error(exc).lower()
+    code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if code == 503 or any(s in text for s in ("503", "unavailable", "overloaded", "high demand", "try again later")):
+        return "busy"
+    if code == 429 or any(s in text for s in ("429", "resource_exhausted", "quota", "rate limit")):
+        return "quota"
+    if code in (401, 403, 404) or any(s in text for s in ("api key", "permission_denied", "not found for api version")):
+        return "auth"
+    return "other"
+
+
+PROVIDER_MESSAGES = {
+    "busy": "The AI service is very busy right now. Please try again in a minute.",
+    "quota": "The AI usage limit has been reached for now. Please try again later.",
+    "auth": "Ask AI is not set up correctly (API key or model name). Please tell the Super Admin.",
+    "other": "Ask AI could not answer right now. Please try again.",
+}
+
+
 # ------------------------------------------------------------------ chunking
 
 def _safe(value: Any) -> Any:

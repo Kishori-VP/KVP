@@ -4,6 +4,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator, model_validato
 
 from app.core.permissions import Role
 from app.utils.mongo import ObjectIdStr
+from app.utils.phone import Mobile
 
 PHONE_PATTERN = r"^[6-9]\d{9}$"
 
@@ -26,7 +27,7 @@ class ChangePasswordRequest(BaseModel):
 
 
 class ContactDetails(BaseModel):
-    alternate_phone: str | None = Field(None, pattern=PHONE_PATTERN)
+    alternate_phone: Mobile = None
     address: str | None = None
     whatsapp: str | None = None
 
@@ -34,7 +35,7 @@ class ContactDetails(BaseModel):
 class UserCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr | None = None
-    phone: str | None = Field(None, pattern=PHONE_PATTERN, description="Login mobile; can be added later")
+    phone: Mobile = Field(None, description="Login mobile; can be added later")
     password: str = Field(min_length=8)
     role: Role
     village_id: ObjectIdStr | None = Field(None, description="Single village (kept for older clients; see village_ids)")
@@ -71,7 +72,7 @@ class UserUpdate(BaseModel):
 
     name: str | None = Field(None, min_length=2, max_length=120)
     email: EmailStr | None = None
-    phone: str | None = Field(None, pattern=PHONE_PATTERN)
+    phone: Mobile = None
     contact: ContactDetails | None = None
     designation: str | None = None
 

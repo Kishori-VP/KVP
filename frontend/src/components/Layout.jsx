@@ -371,7 +371,10 @@ export default function Layout() {
         />
       )}
 
-      {(user?.role === 'admin_1' || user?.role === 'admin_2' || user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'stakeholder') && <AdminAssistant />}
+      {(user?.role === 'admin_1' || user?.role === 'admin_2' || user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'stakeholder') && (
+        // Hidden (not unmounted, so the conversation is kept) while the phone menu is open: it sat on top of the menu.
+        <div className={open ? 'hidden' : undefined}><AdminAssistant /></div>
+      )}
     </div>
   )
 }

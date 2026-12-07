@@ -7,6 +7,18 @@ import { fmtDateTime, humanize } from '../../lib/format'
 import { invalidateRefData, useAction, useFetch } from '../../lib/hooks'
 import { t } from '../../lib/i18n'
 
+/** Lookup attributes as readable "name: value" tags instead of raw JSON. */
+function AttributeList({ value }) {
+  const entries = Object.entries(value || {})
+  if (!entries.length) return <span className="text-gray-400">—</span>
+  const show = (v) => (typeof v === 'boolean' ? (v ? t('Yes') : t('No')) : Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v ? JSON.stringify(v) : String(v))
+  return (
+    <span className="flex flex-wrap gap-1">
+      {entries.map(([k, v]) => <Badge key={k}>{t(humanize(k))}: {show(v)}</Badge>)}
+    </span>
+  )
+}
+
 function Lookups() {
   const { data: meta } = useFetch('/config/lookup-types')
   const [type, setType] = useState('event_type')
@@ -32,7 +44,7 @@ function Lookups() {
       {!data ? <Spinner /> : (
         <Table onRowClick={(r) => setEdit({ ...r, attributes_text: JSON.stringify(r.attributes || {}) })} columns={[
           { key: 'code', label: t('Code'), className: 'font-mono text-xs' }, { key: 'label', label: t('Label') }, { key: 'label_mr', label: 'मराठी' },
-          { key: 'attributes', label: t('Attributes'), render: (r) => <span className="font-mono text-xs">{JSON.stringify(r.attributes || {})}</span> },
+          { key: 'attributes', label: t('Attributes'), render: (r) => <AttributeList value={r.attributes} /> },
           { key: 'is_active', label: '', render: (r) => (r.is_active ? null : <Badge>{t('Inactive')}</Badge>) },
         ]} rows={data} />
       )}
@@ -65,6 +77,15 @@ const SETTING_HELP = {
   validation_rules: 'Mandatory fields and validation rules per form',
   messaging: 'SMS reminder text for event participants ({title} {date} {time} {place})',
   report_sharing: 'External email addresses allowed to receive reports',
+  tai_targets: 'Default home-visit targets for each volunteer (Tai): per week and per month',
+}
+
+/** Plain titles for the settings cards (the key names are internal). */
+const SETTING_TITLES = {
+  target_thresholds: 'Target progress thresholds', escalation_rules: 'Case escalation rules',
+  village_status: 'Village activity status', duplicate_matching: 'Duplicate girl detection', girl_id: 'Girl ID format',
+  anaemia_thresholds: 'Anaemia thresholds', reporting: 'Daily report expectations', validation_rules: 'Form validation rules',
+  messaging: 'SMS reminder text', report_sharing: 'Report sharing', tai_targets: 'Volunteer (Tai) visit targets',
 }
 
 function SettingEditor({ k, value, onSaved }) {
@@ -80,7 +101,7 @@ function SettingEditor({ k, value, onSaved }) {
     onSaved(k, r.data)
   }).catch(() => {})
   return (
-    <Card title={humanize(k)} actions={<Button size="sm" busy={busy} onClick={save}>{t('Save')}</Button>}>
+    <Card title={t(SETTING_TITLES[k] || humanize(k))} actions={<Button size="sm" busy={busy} onClick={save}>{t('Save')}</Button>}>
       <p className="mb-2 text-xs text-gray-500">{SETTING_HELP[k] && t(SETTING_HELP[k])}</p>
       <ErrorBox message={error} />
       {msg && <p className="mb-2 text-xs text-green-700">{msg}</p>}
@@ -140,6 +161,33 @@ function Permissions() {
   )
 }
 
+const SERVICE_LABELS = {
+  ai_assistant: 'Ask AI (assistant)', sms: 'SMS (family reminders)', email: 'Email (scheduled reports)',
+  push: 'Push notifications', scheduled_jobs: 'Automatic alerts & reminders',
+}
+
+/** What each outside service runs on, including ones set on the server (which the list below cannot show). */
+function ServiceStatus() {
+  const { data } = useFetch('/config/providers/status')
+  if (!data) return null
+  return (
+    <Card title={t('Services in use')} className="mb-4">
+      <ul className="divide-y divide-gray-100 text-sm">
+        {data.map((s) => (
+          <li key={s.service} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <span className="font-medium text-gray-800">{t(SERVICE_LABELS[s.service] || humanize(s.service))}</span>
+            <span className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+              {s.configured ? <Badge tone="green">{t('Working')}</Badge> : <Badge tone="orange">{t('Not set up')}</Badge>}
+              {s.provider && <span>{s.provider}{s.source === 'server' ? ` · ${t('set on the server')}` : ''}</span>}
+              {s.detail && <span className="text-gray-500">{t(s.detail)}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
 function Providers() {
   const { data, error, reload } = useFetch('/config/providers')
   const [edit, setEdit] = useState(null)
@@ -166,7 +214,7 @@ function Providers() {
         { key: 'x', label: '', render: (p) => <span className="flex gap-1">
           <Button size="sm" variant="ghost" onClick={() => setEdit({ ...p, config_text: JSON.stringify(p.config || {}), creds: Object.keys(p.credentials_masked || {}).map((k) => ({ key: k, value: '' })) })}>{t('Edit')}</Button>
           <Button size="sm" variant="ghost" onClick={() => remove(p)}>{t('Delete')}</Button></span> },
-      ]} rows={data} empty={t('No providers configured.')} />
+      ]} rows={data} empty={t('No providers added here. Services set on the server are listed above.')} />
       {edit && (
         <Modal open title={t('Provider configuration')} onClose={() => setEdit(null)}
           footer={<><Button variant="secondary" onClick={() => setEdit(null)}>{t('Cancel')}</Button><Button busy={busy} disabled={!edit.provider_name} onClick={save}>{t('Save')}</Button></>}>
@@ -206,7 +254,7 @@ export default function Settings() {
       {tab === 'lookups' && <Lookups />}
       {tab === 'rules' && <Rules />}
       {tab === 'permissions' && <Permissions />}
-      {tab === 'providers' && <Providers />}
+      {tab === 'providers' && <><ServiceStatus /><Providers /></>}
     </div>
   )
 }

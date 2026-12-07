@@ -1,0 +1,25 @@
+# Files never uploaded to Vercel. Settings come from the Vercel project's Environment Variables,
+# so no .env file is uploaded.
+.env
+.env.*
+**/.env
+**/.env.*
+
+# User data and credentials
+*.xlsx
+exports/
+
+# Local tooling and build output (Vercel installs and builds itself)
+**/node_modules
+frontend/dist
+backend/.venv
+backend/storage
+backend/tests
+**/__pycache__
+**/.pytest_cache
+.claude
+*.cjs
+missing_keys.json
+
+# Original full-size slideshow photos; the site uses the compressed copies in assets/slideshow-web
+frontend/src/assets/slideshow/

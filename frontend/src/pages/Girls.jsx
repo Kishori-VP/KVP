@@ -6,9 +6,10 @@ import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Paginat
 import { AADHAAR_SIDES, uploadAadhaar } from '../lib/aadhaar'
 import api, { errorMessage } from '../lib/api'
 import { fmtDate, humanize } from '../lib/format'
-import { useFetch } from '../lib/hooks'
+import { useFetch, useUrlState } from '../lib/hooks'
 import { isFieldWorker, useAuth } from '../lib/auth'
 import { casteLabel, categoryLabel, locale, localName, t } from '../lib/i18n'
+import { GIRL_MAX_AGE, GIRL_MIN_AGE, cleanMobile, dobBounds, dobError, mobileError, standardError } from '../lib/validate'
 
 /** File picker with a thumbnail preview, used for each side of the Aadhaar card. */
 function AadhaarPicker({ label, file, onChange }) {
@@ -50,16 +51,26 @@ export function GirlForm({ initial, onSaved, onCancel }) {
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
   const setH = (k, v) => setF((p) => ({ ...p, household: { ...(p.household || {}), [k]: v } }))
   const editing = Boolean(initial?.id)
+  const fieldErrors = {
+    phone: mobileError(f.phone),
+    householdPhone: mobileError(f.household?.phone),
+    dob: dobError(f.dob),
+    standard: standardError(f.standard),
+  }
+  const invalid = Object.values(fieldErrors).some(Boolean)
+  const dobRange = dobBounds()
 
   const save = async (confirm = false) => {
+    if (invalid) return
     setBusy(true)
     setError(null)
     const body = {
       name: f.name || null, dob: f.dob || null, age: f.age ? Number(f.age) : null, village_id: f.village_id,
       group_id: f.group_id || null, school_status: f.school_status || null, school_name: f.school_name || null,
-      standard: f.standard || null, phone: f.phone || null,
+      standard: f.standard || null, phone: f.phone ? cleanMobile(f.phone) : null,
       household: Object.fromEntries(Object.entries(f.household || {}).filter(([, v]) => v !== '' && v !== null)),
     }
+    if (body.household.phone) body.household.phone = cleanMobile(body.household.phone)
     if (body.household.members_count) body.household.members_count = Number(body.household.members_count)
     try {
       const r = editing
@@ -129,17 +140,18 @@ export function GirlForm({ initial, onSaved, onCancel }) {
         </Field>
         <Field label={t('Kishori Group')}><GroupSelect villageId={f.village_id} value={f.group_id} onChange={(v) => set('group_id', v)} placeholder={t('No group')} /></Field>
         <Field label={t('School status')}><LookupSelect type="school_status" value={f.school_status} onChange={(v) => set('school_status', v)} placeholder={t('Unknown')} /></Field>
-        <Field label={t('Date of birth')} hint={t('Or give age if DOB is unknown')}><Input type="date" value={f.dob?.slice?.(0, 10) || ''} onChange={(e) => set('dob', e.target.value)} /></Field>
-        <Field label={t('Age (years)')}><Input type="number" min={5} max={30} value={f.age || ''} onChange={(e) => set('age', e.target.value)} /></Field>
+        <Field label={t('Date of birth')} hint={t('Or give age if DOB is unknown')} error={fieldErrors.dob}><Input type="date" min={dobRange.min} max={dobRange.max} value={f.dob?.slice?.(0, 10) || ''} onChange={(e) => set('dob', e.target.value)} /></Field>
+        <Field label={t('Age (years)')}><Input type="number" min={GIRL_MIN_AGE} max={GIRL_MAX_AGE} value={f.age || ''} onChange={(e) => set('age', e.target.value)} /></Field>
         <Field label={t('School name')}><Input value={f.school_name || ''} onChange={(e) => set('school_name', e.target.value)} /></Field>
-        <Field label={t('Class / standard')}><Input value={f.standard || ''} onChange={(e) => set('standard', e.target.value)} /></Field>
+        <Field label={t('Class / standard')} hint={t('1 to 12, or a course name such as B.A.')} error={fieldErrors.standard}><Input value={f.standard || ''} onChange={(e) => set('standard', e.target.value)} /></Field>
+        <Field label={t("Girl's own mobile")} error={fieldErrors.phone}><Input type="tel" inputMode="numeric" autoComplete="off" value={f.phone || ''} onChange={(e) => set('phone', e.target.value)} /></Field>
       </div>
       <div className="pt-1 text-xs font-semibold uppercase tracking-wide text-gray-500">{t('Household')}</div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t("Father's name")}><Input value={f.household?.father_name || ''} onChange={(e) => setH('father_name', e.target.value)} /></Field>
         <Field label={t("Mother's name")}><Input value={f.household?.mother_name || ''} onChange={(e) => setH('mother_name', e.target.value)} /></Field>
         <Field label={t('Head of household')}><Input value={f.household?.head_name || ''} onChange={(e) => setH('head_name', e.target.value)} /></Field>
-        <Field label={t('Family mobile')} hint={t('Used for event SMS reminders')}><Input value={f.household?.phone || ''} onChange={(e) => setH('phone', e.target.value)} /></Field>
+        <Field label={t('Family mobile')} hint={t('Used for event SMS reminders')} error={fieldErrors.householdPhone}><Input type="tel" inputMode="numeric" autoComplete="off" value={f.household?.phone || ''} onChange={(e) => setH('phone', e.target.value)} /></Field>
         <Field label={t('Members')}><Input type="number" min={1} value={f.household?.members_count || ''} onChange={(e) => setH('members_count', e.target.value)} /></Field>
         <Field label={t('Economic status')}><Select options={['bpl', 'apl', 'unknown']} placeholder="—" value={f.household?.economic_status || ''} onChange={(e) => setH('economic_status', e.target.value)} /></Field>
         <Field label={t('Address / hamlet')} className="sm:col-span-2"><Input value={f.household?.address || ''} onChange={(e) => setH('address', e.target.value)} /></Field>
@@ -157,7 +169,7 @@ export function GirlForm({ initial, onSaved, onCancel }) {
         ) : (
           <>
             {onCancel && <Button variant="secondary" onClick={onCancel}>{t('Cancel')}</Button>}
-            <Button busy={busy} onClick={() => save(false)} disabled={!f.village_id || !f.name}>{editing ? t('Save changes') : t('Register girl')}</Button>
+            <Button busy={busy} onClick={() => save(false)} disabled={!f.village_id || !f.name || invalid}>{editing ? t('Save changes') : t('Register girl')}</Button>
           </>
         )}
       </div>
@@ -178,8 +190,11 @@ export default function Girls() {
   const { user } = useAuth()
   const isVolunteer = user?.role === 'volunteer'
   const canCreate = !isVolunteer && (isFieldWorker(user) || user?.role === 'super_admin' || user?.role === 'stakeholder')
-  const [filters, setFilters] = useState(() => user?.role === 'volunteer' ? { ...EMPTY, village_id: user.village_id || '' } : EMPTY)
-  const [page, setPage] = useState(1)
+  // Volunteers see every one of their villages by default (the server limits the list to them),
+  // and can narrow to one; it used to show only her current village without saying which.
+  const [filters, setFilters] = useUrlState('f', EMPTY)
+  const myVillages = user?.villages?.length ? user.villages : (user?.village ? [user.village] : [])
+  const [page, setPage] = useUrlState('page', 1)
   const [creating, setCreating] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
   const activeFilters = Object.entries(filters).filter(([k, v]) => v && k !== 'q' && !(user?.role === 'volunteer' && k === 'village_id')).length
@@ -191,11 +206,17 @@ export default function Girls() {
       <PageHeader title={t('Girls (beneficiaries)')} subtitle={t('Unique Girl IDs, profiles and participation')} actions={canCreate ? <Button icon={Plus} onClick={() => setCreating(true)}>{t('Register girl')}</Button> : null} />
       <Card padded={false}>
         {isVolunteer ? (
-          <div className="border-b border-gray-100 p-3">
+          <div className="grid gap-2 border-b border-gray-100 p-3 sm:grid-cols-2">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
               <input className="w-full rounded-lg border border-gray-300 py-2.5 sm:py-2 pl-9 pr-3 text-base sm:text-sm" placeholder={t('Search name or Girl ID')} value={filters.q} onChange={(e) => set('q', e.target.value)} />
             </div>
+            {myVillages.length > 1 ? (
+              <Select aria-label={t('Village')} options={myVillages.map((v) => ({ value: v.id, label: localName(v) }))} placeholder={t('All my villages ({n})', { n: myVillages.length })}
+                value={filters.village_id} onChange={(e) => set('village_id', e.target.value)} />
+            ) : (
+              <div className="flex items-center rounded-lg bg-gray-50 px-3 text-sm text-gray-600">{t('Village')}: {localName(myVillages[0]) || '—'}</div>
+            )}
           </div>
         ) : (
         <div className="grid gap-2 border-b border-gray-100 p-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -225,7 +246,7 @@ export default function Girls() {
           <>
             <div className="px-3 pt-2 text-xs text-gray-500">{t('{n} girls', { n: data?.total?.toLocaleString(locale()) })}</div>
             <Table
-              onRowClick={isVolunteer ? undefined : (r) => nav(`/girls/${r.id}`)}
+              rowHref={isVolunteer ? undefined : (r) => `/girls/${r.id}`}
               columns={isVolunteer ? [
                 { key: 'girl_code', label: t('Girl ID'), className: 'whitespace-nowrap font-medium', always: true },
                 { key: 'name', label: t('Name'), always: true, render: (r) => localName(r) || <span className="text-gray-400">{t('Not recorded')}</span> },

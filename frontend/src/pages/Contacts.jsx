@@ -6,7 +6,7 @@ import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Paginat
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { fmtDate, humanize } from '../lib/format'
-import { lookupLabel, useAction, useFetch, useLookups, useVillages } from '../lib/hooks'
+import { lookupLabel, useAction, useFetch, useLookups, useVillages, useUrlState } from '../lib/hooks'
 import { t } from '../lib/i18n'
 
 function ContactModal({ contact, onClose, onSaved }) {
@@ -62,8 +62,8 @@ function ContactModal({ contact, onClose, onSaved }) {
 }
 
 function Directory() {
-  const [f, setF] = useState({ village_id: '', taluka_id: '', category: '', q: '', verified: '' })
-  const [page, setPage] = useState(1)
+  const [f, setF] = useUrlState('f', { village_id: '', taluka_id: '', category: '', q: '', verified: '' })
+  const [page, setPage] = useUrlState('page', 1)
   const [modal, setModal] = useState(null)
   const cats = useLookups('contact_category')
   const villages = useVillages()
@@ -125,7 +125,7 @@ function Coverage() {
 }
 
 export default function Contacts() {
-  const [tab, setTab] = useState('directory')
+  const [tab, setTab] = useUrlState('tab', 'directory')
   return (
     <div>
       <PageHeader title={t('Contacts')} subtitle={t('Hospital/clinic head, Police Patil, Sarpanch, Talathi and other support contacts per village')} />

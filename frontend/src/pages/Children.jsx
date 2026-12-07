@@ -7,7 +7,7 @@ import { GroupSelect, VillageSelect, villageIdsOf } from '../components/pickers'
 import { Badge, Button, Card, ErrorBox, PageHeader, Pagination, Select, Spinner, Table } from '../components/ui'
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { useFetch } from '../lib/hooks'
+import { useFetch, useUrlState } from '../lib/hooks'
 import { locale, localName, t } from '../lib/i18n'
 
 const EMPTY = { q: '', village_id: '', group_id: '', registered: '', gender: '' }
@@ -20,8 +20,8 @@ export default function Children() {
   const isVolunteer = user?.role === 'volunteer'
   const myVillageIds = isVolunteer ? villageIdsOf(user) : []
   const initialVillageId = isVolunteer && myVillageIds.length === 1 ? myVillageIds[0] : ''
-  const [filters, setFilters] = useState(() => ({ ...EMPTY, village_id: initialVillageId }))
-  const [page, setPage] = useState(1)
+  const [filters, setFilters] = useUrlState('f', { ...EMPTY, village_id: initialVillageId })
+  const [page, setPage] = useUrlState('page', 1)
   const [modal, setModal] = useState(null)
   const set = (k, v) => { setFilters((p) => ({ ...p, [k]: v, ...(k === 'village_id' ? { group_id: '' } : {}) })); setPage(1) }
   const { data, error, loading, reload } = useFetch('/children', { ...filters, page, page_size: 50 })

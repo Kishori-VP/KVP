@@ -1,5 +1,6 @@
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react'
 import { useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { humanize } from '../lib/format'
 import { locale, t } from '../lib/i18n'
@@ -95,13 +96,16 @@ export function StatusBadge({ value }) {
  * chips, key/value rows): it renders a fieldset instead of a <label>, because nested
  * labels are invalid HTML and make clicks toggle the wrong control.
  */
-export function Field({ label, hint, children, className, group }) {
+export function Field({ label, hint, error, children, className, group }) {
+  const below = error
+    ? <span role="alert" className="mt-1 block text-xs text-red-700">{error}</span>
+    : hint && <span className="mt-1 block text-xs text-gray-500">{hint}</span>
   if (group) {
     return (
       <fieldset className={cx('block', className)}>
         {label && <legend className="mb-1 block text-xs font-medium text-gray-700">{label}</legend>}
         {children}
-        {hint && <span className="mt-1 block text-xs text-gray-500">{hint}</span>}
+        {below}
       </fieldset>
     )
   }
@@ -109,7 +113,7 @@ export function Field({ label, hint, children, className, group }) {
     <label className={cx('block', className)}>
       {label && <span className="mb-1 block text-xs font-medium text-gray-700">{label}</span>}
       {children}
-      {hint && <span className="mt-1 block text-xs text-gray-500">{hint}</span>}
+      {below}
     </label>
   )
 }
@@ -168,18 +172,46 @@ export function ErrorBox({ message }) {
   )
 }
 
-export function Empty({ children = t('Nothing to show yet.') }) {
+export function Empty({ children = t('No records found.') }) {
   return <div className="py-8 text-center text-sm text-gray-500">{children}</div>
 }
 
 const isBlank = (v) => v === null || v === undefined || v === '' || v === '—'
 
 /**
+ * Click handlers for a row that opens a page: a plain click goes there, Ctrl/Cmd/Shift-click
+ * or a middle click opens it in a new tab. Clicks on a link or button inside the row are left alone.
+ */
+function rowLinkHandlers(href, navigate) {
+  const inner = (e) => e.target.closest?.('a, button, input, select, textarea, label')
+  return {
+    onClick: (e) => {
+      if (inner(e)) return
+      if (e.ctrlKey || e.metaKey || e.shiftKey) window.open(href, '_blank', 'noopener')
+      else navigate(href)
+    },
+    onAuxClick: (e) => {
+      if (e.button === 1 && !inner(e)) { e.preventDefault(); window.open(href, '_blank', 'noopener') }
+    },
+    onKeyDown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) navigate(href) },
+    tabIndex: 0,
+    title: t('Ctrl+click to open in a new tab'),
+  }
+}
+
+function rowProps(row, onRowClick, rowHref, navigate) {
+  if (rowHref) return rowLinkHandlers(rowHref(row), navigate)
+  return onRowClick ? { onClick: () => onRowClick(row) } : {}
+}
+
+/**
  * On phones, each row becomes a card: first column is the title, labelled columns
  * become label/value pairs, unlabelled columns (actions, flags) sit at the bottom.
  * Columns with `mobileHidden` are left out of the card.
  */
-function StackedRows({ columns, rows, onRowClick, rowKey }) {
+function StackedRows({ columns, rows, onRowClick, rowHref, rowKey }) {
+  const navigate = useNavigate()
+  const clickable = Boolean(onRowClick || rowHref)
   const [head, ...rest] = columns.filter((c) => !c.mobileHidden)
   const fields = rest.filter((c) => c.label)
   const extras = rest.filter((c) => !c.label)
@@ -192,8 +224,8 @@ function StackedRows({ columns, rows, onRowClick, rowKey }) {
         return (
           <li
             key={rowKey(row) ?? i}
-            onClick={onRowClick ? () => onRowClick(row) : undefined}
-            className={cx('px-3.5 py-3', onRowClick && 'cursor-pointer active:bg-brand-50/60')}
+            {...rowProps(row, onRowClick, rowHref, navigate)}
+            className={cx('px-3.5 py-3', clickable && 'cursor-pointer active:bg-brand-50/60')}
           >
             {head && <div className="text-sm font-semibold text-gray-900 break-words">{isBlank(cell(head, row)) ? '—' : cell(head, row)}</div>}
             {shown.length > 0 && (
@@ -221,9 +253,12 @@ function StackedRows({ columns, rows, onRowClick, rowKey }) {
 /**
  * columns: [{key, label, render?(row), className?, mobileHidden?}]
  * Volunteers get stacked cards on phones (they work from mobile in the field).
+ * rowHref(row): the page a row opens; unlike onRowClick it also opens in a new tab on Ctrl/middle click.
  */
-export function Table({ columns, rows, onRowClick, empty, rowKey = (r) => r.id, stacked }) {
+export function Table({ columns, rows, onRowClick, rowHref, empty, rowKey = (r) => r.id, stacked }) {
   const { user } = useAuth() || {}
+  const navigate = useNavigate()
+  const clickable = Boolean(onRowClick || rowHref)
   if (!rows?.length) return <Empty>{empty}</Empty>
   const useCards = stacked ?? user?.role === 'volunteer'
   const table = (
@@ -244,8 +279,8 @@ export function Table({ columns, rows, onRowClick, empty, rowKey = (r) => r.id, 
           {rows.map((row, i) => (
             <tr
               key={rowKey(row) ?? i}
-              onClick={onRowClick ? () => onRowClick(row) : undefined}
-              className={cx('border-b border-gray-100 last:border-0 transition-colors', onRowClick && 'cursor-pointer hover:bg-brand-50/60 active:bg-brand-100/40')}
+              {...rowProps(row, onRowClick, rowHref, navigate)}
+              className={cx('border-b border-gray-100 last:border-0 transition-colors', clickable && 'cursor-pointer hover:bg-brand-50/60 active:bg-brand-100/40 focus-visible:outline-2 focus-visible:outline-brand-600')}
             >
               {columns.map((c) => (
                 <td key={c.key} className={cx('px-3 py-2.5 align-top', c.className)}>
@@ -262,7 +297,7 @@ export function Table({ columns, rows, onRowClick, empty, rowKey = (r) => r.id, 
   return (
     <>
       <div className="sm:hidden">
-        <StackedRows columns={columns} rows={rows} onRowClick={onRowClick} rowKey={rowKey} />
+        <StackedRows columns={columns} rows={rows} onRowClick={onRowClick} rowHref={rowHref} rowKey={rowKey} />
       </div>
       {table}
     </>
@@ -270,8 +305,12 @@ export function Table({ columns, rows, onRowClick, empty, rowKey = (r) => r.id, 
 }
 
 export function Pagination({ page, pageSize, total, onPage }) {
+  const pages = Math.max(1, Math.ceil((total || 0) / pageSize))
+  // A page number kept in the address bar can outlive the list shrinking (records removed, filter
+  // changed elsewhere): move back to the last page that exists instead of showing an empty list.
+  const beyond = total != null && page > pages
+  useEffect(() => { if (beyond) onPage(pages) }, [beyond, pages, onPage])
   if (!total || total <= pageSize) return null
-  const pages = Math.ceil(total / pageSize)
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-3 py-2 text-sm text-gray-600">
       <span className="tabular text-xs sm:text-sm">

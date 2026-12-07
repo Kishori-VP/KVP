@@ -122,7 +122,7 @@ async def create_girl(body: GirlCreate, db: Db, user: Annotated[dict, Depends(re
     data = await _resolve_refs(db, data, user)
     data["birth_year"] = estimate_birth_year(body.dob, body.age, today_local())
 
-    duplicates = await find_duplicates(db, _probe(data))
+    duplicates = await find_duplicates(db, _probe(data), scope=village_scope(user))
     if duplicates and not body.confirm_not_duplicate:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -163,7 +163,8 @@ async def check_duplicates(body: DuplicateCheck, db: Db, user: Annotated[dict, D
     if user["role"] == Role.VOLUNTEER and not can_access_village(user, data["village_id"]):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You can only check duplicates in your assigned villages")
     data["group_id"] = oid(body.group_id) if body.group_id else None
-    found = await find_duplicates(db, _probe(data), oid(body.exclude_id) if body.exclude_id else None)
+    found = await find_duplicates(db, _probe(data), oid(body.exclude_id) if body.exclude_id else None,
+                                  scope=village_scope(user))
     return {"candidates": _duplicates_out(found)}
 
 
@@ -337,7 +338,7 @@ async def participation_history(girl_id: str, db: Db, user: Annotated[dict, Depe
     girl = await get_or_404(db[c.GIRLS], girl_id, "Girl", village_scope(user))
     gid = girl["_id"]
     items = []
-    async for ev in db[c.EVENTS].find({"attendance.girl_id": gid, **village_scope(user)}, {"title": 1, "event_type": 1, "start_at": 1,
+    async for ev in db[c.EVENTS].find({"attendance.girl_id": gid, "is_deleted": {"$ne": True}, **village_scope(user)}, {"title": 1, "event_type": 1, "start_at": 1,
                                                                    "status": 1, "attendance.$": 1}):
         att = ev.get("attendance", [{}])[0]
         items.append({"type": "event", "date": ev["start_at"], "id": ev["_id"], "title": ev["title"],

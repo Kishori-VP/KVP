@@ -12,7 +12,7 @@ from app.schemas.users import AssignRequest, GroupAssignment, HandoverRequest, R
 from app.services import activity, assignments, audit, metrics, notifications
 from app.services.app_settings import get_setting
 from app.services.beneficiaries import OPEN_CASE_STATUSES
-from app.services.events import NOT_ONGOING, local_day_bounds
+from app.services.events import not_ongoing, local_day_bounds
 from app.services.targets import handle_reassignment, with_progress
 from app.utils.dates import (
     day_range,
@@ -166,7 +166,7 @@ async def submission_status(
             {"volunteer_id": v["_id"], "report_date": {"$gte": s, "$lt": e}}, {"report_date": 1})}
         missing = [d for d in due if d not in submitted]
         pending_event_reports = await db[c.EVENTS].count_documents(
-            {"responsible_volunteer_id": v["_id"], "status": "scheduled", "end_at": {"$lt": utcnow()}, **NOT_ONGOING})
+            {"responsible_volunteer_id": v["_id"], "status": "scheduled", "end_at": {"$lt": utcnow()}, **not_ongoing()})
         rows.append({
             "volunteer_id": str(v["_id"]), "name": v["name"], "phone": v["phone"],
             "village_name": _village_label(v, villages),
@@ -246,7 +246,7 @@ async def my_dashboard(db: Db, user: CurrentUser, village_id: ObjectIdStr | None
     }).sort("start_at", 1).limit(6).to_list()
     overdue_events = await db[c.EVENTS].find({
         "village_id": in_mine, "status": "scheduled", "responsible_volunteer_id": user["_id"],
-        "end_at": {"$lt": now}, **NOT_ONGOING,
+        "end_at": {"$lt": now}, **not_ongoing(),
     }).sort("end_at", -1).limit(6).to_list()
     upcoming_visits = await db[c.HOME_VISITS].find({
         "village_id": in_mine, "volunteer_id": user["_id"], "status": "planned",
@@ -677,7 +677,7 @@ async def volunteer_dashboard(volunteer_id: str, db: Db, _: Stakeholder):
     overdue_cases = await db[c.CASES].find({"assigned_to": vid, "status": {"$in": OPEN_CASE_STATUSES},
                                             "due_date": {"$lt": to_dt(today)}}, {"timeline": 0}).to_list()
     overdue_events = await db[c.EVENTS].find({"responsible_volunteer_id": vid, "status": "scheduled",
-                                              "end_at": {"$lt": now}, **NOT_ONGOING}, {"attendance": 0}).to_list()
+                                              "end_at": {"$lt": now}, **not_ongoing()}, {"attendance": 0}).to_list()
     missed_visits = await db[c.HOME_VISITS].find({"volunteer_id": vid, "status": "planned",
                                                   "visit_date": {"$lt": to_dt(today)}}).to_list()
     return {
@@ -736,17 +736,19 @@ async def activity_view(
 
 @router.get("/{volunteer_id}/history")
 async def activity_history(volunteer_id: str, db: Db, _: Stakeholder, limit: int = Query(50, le=200)):
-    """Chronological feed of the volunteer's submissions and records."""
+    """Chronological feed of what the volunteer has done, newest first. Planned (future) events and
+    visits belong to the schedule, not the history, so they are left out."""
     v = await _volunteer(db, volunteer_id)
     vid = v["_id"]
+    upto = {"$lt": to_dt(today_local() + timedelta(days=1))}
     items = []
-    async for r in db[c.ACTIVITY_REPORTS].find({"volunteer_id": vid}).sort("report_date", -1).limit(limit):
+    async for r in db[c.ACTIVITY_REPORTS].find({"volunteer_id": vid, "report_date": upto}).sort("report_date", -1).limit(limit):
         items.append({"type": "activity_report", "date": r["report_date"], "id": r["_id"], "village_id": r["village_id"],
                       "summary": f"{len(r.get('activities', []))} activities, {r.get('home_visits_count', 0)} home visits"})
-    async for h in db[c.HOME_VISITS].find({"volunteer_id": vid}).sort("visit_date", -1).limit(limit):
+    async for h in db[c.HOME_VISITS].find({"volunteer_id": vid, "visit_date": upto}).sort("visit_date", -1).limit(limit):
         items.append({"type": "home_visit", "date": h["visit_date"], "id": h["_id"], "village_id": h["village_id"],
                       "summary": f"{h['status']} {h['purpose']} visit ({len(h.get('girl_ids', []))} girls)"})
-    async for e in db[c.EVENTS].find({"responsible_volunteer_id": vid}, {"attendance": 0}).sort("start_at", -1).limit(limit):
+    async for e in db[c.EVENTS].find({"responsible_volunteer_id": vid, "is_deleted": {"$ne": True}, "start_at": {"$lt": local_day_bounds(today_local(), today_local())[1]}}, {"attendance": 0}).sort("start_at", -1).limit(limit):
         items.append({"type": "event", "date": e["start_at"], "id": e["_id"], "village_id": e["village_id"],
                       "summary": f"{e['title']} ({e['status']})"})
     pipeline = [{"$match": {"timeline.by": vid}}, {"$unwind": "$timeline"}, {"$match": {"timeline.by": vid}},

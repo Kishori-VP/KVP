@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ConfirmDeleteHost } from './components/ConfirmDelete'
 import Layout from './components/Layout'
 import { Spinner } from './components/ui'
@@ -74,9 +74,26 @@ const Volunteers = lazy(() => import('./pages/Volunteers'))
 
 function Protected({ children }) {
   const { user, loading } = useAuth()
+  const location = useLocation()
   if (loading) return <Spinner />
-  if (!user) return <Navigate to="/home" replace />
+  if (!user) {
+    // The bare app address goes to the public home page; any other page asks to log in and
+    // comes back to that page afterwards.
+    if (location.pathname === '/') return <Navigate to="/home" replace />
+    return <Navigate to="/login" replace state={{ from: location }} />
+  }
   return children
+}
+
+function NotFound() {
+  return (
+    <div className="mx-auto max-w-md py-16 text-center">
+      <div className="text-5xl font-bold text-gray-300">404</div>
+      <h1 className="mt-3 text-lg font-semibold text-gray-900">{t('Page not found')}</h1>
+      <p className="mt-1 text-sm text-gray-500">{t('This address does not exist. Check the link, or go back to the dashboard.')}</p>
+      <Link to="/" className="mt-5 inline-block rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800">{t('Go to dashboard')}</Link>
+    </div>
+  )
 }
 
 function RoleHome() {
@@ -160,7 +177,7 @@ export default function App() {
             <Route path="settings" element={<SuperAdminOnly><Settings /></SuperAdminOnly>} />
             <Route path="audit" element={<StakeholderOnly><AuditLog /></StakeholderOnly>} />
             <Route path="attendance" element={<StakeholderOnly><VolunteerAttendance /></StakeholderOnly>} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
         </Suspense>

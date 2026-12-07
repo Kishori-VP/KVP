@@ -8,7 +8,9 @@ Files are de-duplicated per record by SHA-256, so the same photo uploaded twice
 to the same event/visit/case returns the existing media document.
 """
 
+import asyncio
 import hashlib
+import io
 import uuid
 from pathlib import Path
 
@@ -109,6 +111,53 @@ def _bucket(db: AsyncDatabase) -> AsyncGridFSBucket:
     return AsyncGridFSBucket(db, bucket_name=BUCKET)
 
 
+# ------------------------------------------------------------------ thumbnails
+
+THUMB_BUCKET = "media_thumbs"
+THUMB_SIZE = 480  # longest side in pixels: sharp in a grid cell, ~30-60 KB instead of several MB
+THUMBNAILABLE = {"image/jpeg", "image/png", "image/webp"}
+
+
+def _make_thumbnail(data: bytes) -> bytes | None:
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            img = ImageOps.exif_transpose(img)  # phone photos store rotation in EXIF
+            img.thumbnail((THUMB_SIZE, THUMB_SIZE))
+            if img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+            out = io.BytesIO()
+            img.save(out, "JPEG", quality=78, optimize=True, progressive=True)
+            return out.getvalue()
+    except (UnidentifiedImageError, OSError, ValueError):
+        return None
+
+
+async def read_thumbnail(db: AsyncDatabase, doc: dict) -> tuple[bytes, str] | None:
+    """(bytes, content type) of a small JPEG of an image, made on first request and stored in GridFS.
+    None when the file is not a photo Pillow can read (HEIC, PDF, video) or is missing."""
+    if doc.get("content_type") not in THUMBNAILABLE:
+        return None
+    thumbs = AsyncGridFSBucket(db, bucket_name=THUMB_BUCKET)
+    if doc.get("thumb_gridfs_id"):
+        try:
+            return await (await thumbs.open_download_stream(doc["thumb_gridfs_id"])).read(), "image/jpeg"
+        except NoFile:
+            pass
+    data = await read_file(db, doc)
+    if data is None:
+        return None
+    thumb = await asyncio.to_thread(_make_thumbnail, data)
+    if thumb is None:
+        return None
+    if len(thumb) >= len(data):  # already small: keep serving the original bytes
+        return data, doc["content_type"]
+    thumb_id = await thumbs.upload_from_stream(f"thumb-{doc['_id']}.jpg", thumb, metadata={"media_id": doc["_id"]})
+    await db[c.MEDIA].update_one({"_id": doc["_id"]}, {"$set": {"thumb_gridfs_id": thumb_id}})
+    return thumb, "image/jpeg"
+
+
 def file_path(doc: dict) -> Path:
     """Disk location of a media file saved before GridFS storage (``path`` field)."""
     path = (settings.upload_dir / doc["path"]).resolve()
@@ -132,6 +181,11 @@ async def read_file(db: AsyncDatabase, doc: dict) -> bytes | None:
 
 
 async def delete_file(db: AsyncDatabase, doc: dict) -> None:
+    if doc.get("thumb_gridfs_id"):
+        try:
+            await AsyncGridFSBucket(db, bucket_name=THUMB_BUCKET).delete(doc["thumb_gridfs_id"])
+        except NoFile:
+            pass
     if doc.get("gridfs_id"):
         try:
             await _bucket(db).delete(doc["gridfs_id"])

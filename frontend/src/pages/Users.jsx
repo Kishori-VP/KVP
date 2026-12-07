@@ -6,7 +6,7 @@ import { Badge, Button, Card, Checkbox, ErrorBox, Field, Input, Modal, PageHeade
 import api from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { fmtDateTime } from '../lib/format'
-import { invalidateRefData, useAction, useFetch } from '../lib/hooks'
+import { invalidateRefData, useAction, useFetch, useUrlState } from '../lib/hooks'
 import { t } from '../lib/i18n'
 
 function CreateUser({ open, onClose, onSaved }) {
@@ -152,8 +152,8 @@ function EditUser({ user, onClose, onSaved }) {
 export default function Users() {
   const { user: me } = useAuth()
   const isSuperAdmin = me?.role === 'super_admin' || me?.role === 'stakeholder'
-  const [f, setF] = useState({ role: '', is_active: '', q: '' })
-  const [page, setPage] = useState(1)
+  const [f, setF] = useUrlState('f', { role: '', is_active: '', q: '' })
+  const [page, setPage] = useUrlState('page', 1)
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState(null)
   const { data, error, loading, reload } = useFetch('/users', { ...f, page, page_size: 25 })
@@ -178,25 +178,25 @@ export default function Users() {
             <div className="rounded-lg bg-white p-3 border border-purple-200">
               <span className="text-xs text-gray-500 block">{t('Super Admins')}</span>
               <span className="text-xl font-bold text-purple-700">
-                {(data?.items || []).filter(u => u.role === 'super_admin' || u.role === 'stakeholder').length}
+                {data?.role_counts?.super_admin ?? 0}
               </span>
             </div>
             <div className="rounded-lg bg-white p-3 border border-purple-200">
               <span className="text-xs text-gray-500 block">{t('Admin-1')}</span>
               <span className="text-xl font-bold text-brand-900">
-                {(data?.items || []).filter(u => u.role === 'admin_1').length}
+                {data?.role_counts?.admin_1 ?? 0}
               </span>
             </div>
             <div className="rounded-lg bg-white p-3 border border-purple-200">
               <span className="text-xs text-gray-500 block">{t('Admin-2')}</span>
               <span className="text-xl font-bold text-amber-800">
-                {(data?.items || []).filter(u => u.role === 'admin_2').length}
+                {data?.role_counts?.admin_2 ?? 0}
               </span>
             </div>
             <div className="rounded-lg bg-white p-3 border border-purple-200">
               <span className="text-xs text-gray-500 block">{t('Volunteers')}</span>
               <span className="text-xl font-bold text-emerald-800">
-                {(data?.items || []).filter(u => u.role === 'volunteer').length}
+                {data?.role_counts?.volunteer ?? 0}
               </span>
             </div>
           </div>
@@ -215,8 +215,8 @@ export default function Users() {
             <Table onRowClick={setEditing} columns={[
               { key: 'name', label: t('Name'), className: 'font-medium' },
               { key: 'role', label: t('Role'), render: (u) => {
-                const tone = (u.role === 'super_admin' || u.role === 'stakeholder') ? 'purple' : u.role === 'admin_1' ? 'brand' : u.role === 'admin_2' ? 'amber' : 'blue'
-                const label = (u.role === 'super_admin' || u.role === 'stakeholder') ? t('Super Admin') : u.role === 'admin_1' ? t('Admin-1') : u.role === 'admin_2' ? t('Admin-2') : t('Volunteer')
+                const tone = (u.role === 'super_admin' || u.role === 'stakeholder') ? 'purple' : (u.role === 'admin_1' || u.role === 'admin') ? 'brand' : u.role === 'admin_2' ? 'amber' : 'blue'
+                const label = (u.role === 'super_admin' || u.role === 'stakeholder') ? t('Super Admin') : (u.role === 'admin_1' || u.role === 'admin') ? t('Admin-1') : u.role === 'admin_2' ? t('Admin-2') : u.role === 'volunteer' ? t('Volunteer') : u.role
                 return (
                   <span className="inline-flex flex-wrap gap-1">
                     <Badge tone={tone}>{label}</Badge>

@@ -34,6 +34,7 @@ from app.services.events import (
     meeting_event_doc,
     month_bounds_utc,
     monthly_planner_rows,
+    ongoing_cutoff,
     remind_participants,
     status_query,
     summarize_attendance,
@@ -273,11 +274,21 @@ async def list_events(
         s, e = local_day_bounds(start_date or date(2000, 1, 1), end_date or date(2100, 1, 1))
         query["start_at"] = {**query.get("start_at", {}), "$gte": s, "$lt": e}
     total = await db[c.EVENTS].count_documents(query)
-    # Same date order for every filter. Many events share a start time, so title and _id break
-    # the tie and keep pages stable (no event repeated or skipped between pages).
-    docs = await db[c.EVENTS].find(query).sort([("start_at", 1), ("title", 1), ("_id", 1)]) \
+    # Newest first, except upcoming/today where the soonest event matters most. Many events share
+    # a start time, so title and _id break the tie and keep pages stable between requests.
+    direction = 1 if display in ("upcoming", "today") else -1
+    docs = await db[c.EVENTS].find(query) \
+        .sort([("start_at", direction), ("title", 1), ("_id", 1)]) \
         .skip((pg.page - 1) * pg.page_size).limit(pg.page_size).to_list()
-    return {"items": [event_out(d) for d in docs], "total": total, "page": pg.page, "page_size": pg.page_size}
+    villages = {v["_id"]: v for v in await db[c.VILLAGES].find(
+        {"_id": {"$in": list({d.get("village_id") for d in docs})}}, {"name": 1, "name_mr": 1}).to_list()}
+    items = []
+    for d in docs:
+        out = event_out(d)
+        v = villages.get(d.get("village_id"))
+        out["village"] = serialize(v) if v else None
+        items.append(out)
+    return {"items": items, "total": total, "page": pg.page, "page_size": pg.page_size}
 
 
 @router.get("/calendar")
@@ -320,7 +331,7 @@ async def planned_vs_conducted(
     taluka_id: ObjectIdStr | None = None,
 ):
     s, e = local_day_bounds(start_date, end_date)
-    match: dict = {"start_at": {"$gte": s, "$lt": e}}
+    match: dict = {"is_deleted": {"$ne": True}, "start_at": {"$gte": s, "$lt": e}}
     if taluka_id:
         match["taluka_id"] = oid(taluka_id)
     key = {
@@ -330,6 +341,7 @@ async def planned_vs_conducted(
         "month": {"$dateToString": {"format": "%Y-%m", "date": "$start_at", "timezone": str(local_tz())}},
     }[group_by]
     now = utcnow()
+    cutoff = ongoing_cutoff()
     pipeline = [
         {"$match": match},
         {"$group": {
@@ -339,7 +351,13 @@ async def planned_vs_conducted(
             "conducted_as_planned": {"$sum": {"$cond": [{"$and": ["$planned", {"$eq": ["$status", "completed"]}]}, 1, 0]}},
             "unplanned_conducted": {"$sum": {"$cond": [{"$and": [{"$not": ["$planned"]}, {"$eq": ["$status", "completed"]}]}, 1, 0]}},
             "cancelled": {"$sum": {"$cond": [{"$eq": ["$status", "cancelled"]}, 1, 0]}},
-            "overdue": {"$sum": {"$cond": [{"$and": [{"$eq": ["$status", "scheduled"]}, {"$lt": ["$end_at", now]}]}, 1, 0]}},
+            # Same rule as the Overdue filter: group-tracked meetings count as ongoing for a grace period.
+            "overdue": {"$sum": {"$cond": [{"$and": [
+                {"$eq": ["$status", "scheduled"]}, {"$lt": ["$end_at", now]},
+                {"$not": [{"$and": [{"$eq": ["$track_groups", True]}, {"$gte": ["$end_at", cutoff]}]}]}]}, 1, 0]}},
+            "ongoing": {"$sum": {"$cond": [{"$and": [
+                {"$eq": ["$status", "scheduled"]}, {"$lt": ["$end_at", now]},
+                {"$eq": ["$track_groups", True]}, {"$gte": ["$end_at", cutoff]}]}, 1, 0]}},
             "upcoming": {"$sum": {"$cond": [{"$and": [{"$eq": ["$status", "scheduled"]}, {"$gte": ["$end_at", now]}]}, 1, 0]}},
         }},
         {"$sort": {"_id": 1}},
@@ -362,7 +380,7 @@ async def planned_vs_conducted(
             "completion_rate": round(r["conducted_as_planned"] / planned, 2) if planned else None,
         })
     totals = {k: sum(x[k] for x in out) for k in ("planned", "conducted", "conducted_as_planned",
-                                                    "unplanned_conducted", "cancelled", "overdue", "upcoming")}
+                                                    "unplanned_conducted", "cancelled", "overdue", "ongoing", "upcoming")}
     totals["completion_rate"] = round(totals["conducted_as_planned"] / totals["planned"], 2) if totals["planned"] else None
     return {"group_by": group_by, "start_date": start_date, "end_date": end_date, "rows": out, "totals": totals}
 

@@ -13,14 +13,22 @@ const STATS = [
   { value: '50,000+', label: 'Children supported by Childline' },
 ]
 
-// Eagerly import all slideshow images from assets/slideshow
+// Web-sized copies (about 100-200 KB each) of the photos in assets/slideshow, made with Pillow:
+// the camera originals were 2-5 MB each and made this page download about 39 MB.
+// Add a new photo by saving a 1600 px wide WebP of it in assets/slideshow-web.
 const slideshowModules = import.meta.glob(
-  '../assets/slideshow/*.{jpg,jpeg,png,webp,avif,JPG,JPEG,PNG,WEBP,AVIF}',
+  '../assets/slideshow-web/*.{jpg,jpeg,png,webp,avif,JPG,JPEG,PNG,WEBP,AVIF}',
   { eager: true, import: 'default' }
 )
+// Most photos are named with a Marathi caption, which doubles as their description; camera names
+// (e.g. 20261017_125019, IMG-2026…) say nothing, so those get a generic one.
+const captionFromPath = (path) => {
+  const name = decodeURIComponent(path.split('/').pop()).replace(/\.[^.]+$/, '').replace(/\s*\(\d+\)$/, '').trim()
+  return /^(IMG[-_]?)?[\d_-]+(WA\d+)?$/i.test(name) ? '' : name
+}
 const SLIDESHOW_IMAGES = Object.keys(slideshowModules)
   .sort()
-  .map((k) => slideshowModules[k])
+  .map((k) => ({ src: slideshowModules[k], caption: captionFromPath(k) }))
 
 function Slideshow() {
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -30,6 +38,8 @@ function Slideshow() {
   const touchEndXRef = useRef(null)
 
   const count = SLIDESHOW_IMAGES.length
+  const [seen] = useState(() => new Set([0]))
+  seen.add(currentIndex)
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return
@@ -87,12 +97,12 @@ function Slideshow() {
   }
 
   return (
-    <section className="mt-14" aria-label="Photo Slideshow">
+    <section className="mt-14" aria-label={t('Photos from the programme')}>
       <div
         tabIndex={0}
         role="region"
         aria-roledescription="carousel"
-        aria-label="Image Slideshow"
+        aria-label={t('Photos from the programme')}
         className="group relative w-full overflow-hidden rounded-2xl border border-white/80 bg-white/90 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500/50"
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
@@ -109,15 +119,19 @@ function Slideshow() {
             className={`flex h-full w-full ${prefersReducedMotion ? '' : 'transition-transform duration-500 ease-out'}`}
             style={{ transform: `translateX(-${currentIndex * 100}%)` }}
           >
-            {SLIDESHOW_IMAGES.map((src, idx) => (
-              <div key={idx} className="relative h-full w-full shrink-0">
-                <img
-                  src={src}
-                  alt=""
-                  loading={idx === 0 ? 'eager' : 'lazy'}
-                  className="h-full w-full select-none object-cover"
-                  draggable={false}
-                />
+            {SLIDESHOW_IMAGES.map(({ src, caption }, idx) => (
+              <div key={idx} className="relative h-full w-full shrink-0" aria-hidden={idx !== currentIndex}>
+                {/* Only the current slide and its neighbours are loaded; the rest load as they come up. */}
+                {(seen.has(idx) || Math.abs(idx - currentIndex) <= 1 || (currentIndex === 0 && idx === count - 1)) ? (
+                  <img
+                    src={src}
+                    alt={caption || t('Kishori Vikas Programme activity')}
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    className="h-full w-full select-none object-cover"
+                    draggable={false}
+                  />
+                ) : null}
               </div>
             ))}
           </div>
@@ -126,7 +140,7 @@ function Slideshow() {
           <button
             type="button"
             onClick={prevSlide}
-            aria-label="Previous slide"
+            aria-label={t('Previous slide')}
             className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-gray-800 shadow-md backdrop-blur-md transition-all hover:bg-white hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-brand-500 sm:left-4 sm:h-12 sm:w-12"
           >
             <ChevronLeft className="h-5 w-5 sm:h-6 sm:w-6" />
@@ -134,26 +148,26 @@ function Slideshow() {
           <button
             type="button"
             onClick={nextSlide}
-            aria-label="Next slide"
+            aria-label={t('Next slide')}
             className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-gray-800 shadow-md backdrop-blur-md transition-all hover:bg-white hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-brand-500 sm:right-4 sm:h-12 sm:w-12"
           >
             <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" />
           </button>
 
           {/* Pagination Dots */}
-          <div className="absolute bottom-3 left-1/2 flex max-w-[90%] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 backdrop-blur-md sm:bottom-4">
+          {/* Each dot is drawn small but sits in a 24 px tap target (they were 8 px, too small on phones). */}
+          <div className="absolute bottom-2 left-1/2 flex max-w-[94%] -translate-x-1/2 flex-wrap items-center justify-center rounded-full bg-black/45 px-1.5 backdrop-blur-md sm:bottom-3">
             {SLIDESHOW_IMAGES.map((_, idx) => (
               <button
                 key={idx}
                 type="button"
                 onClick={() => goToSlide(idx)}
-                aria-label={`Go to slide ${idx + 1}`}
-                className={`rounded-full transition-all duration-300 focus:outline-none ${
-                  currentIndex === idx
-                    ? 'h-2 w-5 bg-white shadow-sm'
-                    : 'h-2 w-2 bg-white/50 hover:bg-white/85'
-                }`}
-              />
+                aria-label={t('Go to slide {n}', { n: idx + 1 })}
+                aria-current={currentIndex === idx ? 'true' : undefined}
+                className="flex h-6 min-w-6 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <span className={`block rounded-full transition-all duration-300 ${currentIndex === idx ? 'h-2.5 w-5 bg-white shadow-sm' : 'h-2.5 w-2.5 bg-white/55 hover:bg-white/85'}`} />
+              </button>
             ))}
           </div>
         </div>
@@ -195,13 +209,14 @@ export default function Home() {
       <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-8">
         <section className="grid items-center gap-10 py-10 md:grid-cols-[1.3fr_1fr] md:py-16">
           <div>
-            <p className="mb-3 text-sm font-semibold uppercase tracking-wide text-brand-600">{t('KISHORI VIKAS PROGRAMME')}</p>
-            <h1 className="text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
+            {/* The programme name is the page's main heading; the initiative line is its subtitle. */}
+            <h1 className="mb-3 text-sm font-semibold uppercase tracking-wide text-brand-600">{t('KISHORI VIKAS PROGRAMME')}</h1>
+            <p className="text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
               {t('An initiative by Socio-Economic Development Trust & YX Gives USA')}
-            </h1>
+            </p>
           </div>
           <div className="flex justify-center">
-            <img src={logo} alt="" className="w-56 drop-shadow-xl sm:w-72" />
+            <img src={logo} alt={t('Socio-Economic Development Trust (SEDT) logo')} className="w-56 drop-shadow-xl sm:w-72" />
           </div>
         </section>
 
@@ -221,7 +236,7 @@ export default function Home() {
           <div className="grid gap-4 text-sm text-gray-600 sm:grid-cols-3">
             <div className="flex gap-2">
               <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
-              <span>Post Kerwadi, Taluka Palam, District Parbhani, Maharashtra 431 720</span>
+              <span>{t('Post Kerwadi, Taluka Palam, District Parbhani, Maharashtra 431 720')}</span>
             </div>
             <a href="tel:+919922914102" className="flex gap-2 hover:text-brand-700">
               <Phone className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />

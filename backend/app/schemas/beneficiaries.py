@@ -7,9 +7,12 @@ from app.schemas.master import GeoPoint
 from app.utils.dates import today_local
 from app.utils.mongo import ObjectIdStr
 from app.utils.standard import normalise_standard
+from app.utils.phone import Mobile
 
 EnrollmentStatus = Literal["active", "inactive", "migrated", "married", "exited", "transferred"]
 Severity = Literal["critical", "high", "medium", "low"]
+# Same bounds as the age field below: a date of birth must give an age in this range.
+GIRL_MIN_AGE, GIRL_MAX_AGE = 5, 30
 CaseStatus = Literal["open", "in_progress", "escalated", "resolved", "closed"]
 
 
@@ -18,7 +21,7 @@ class Household(BaseModel):
     father_name: str | None = None
     mother_name: str | None = None
     guardian_name: str | None = None
-    phone: str | None = Field(None, pattern=r"^[6-9]\d{9}$")
+    phone: Mobile = None
     address: str | None = None
     hamlet: str | None = None
     members_count: int | None = Field(None, ge=1, le=50)
@@ -38,7 +41,7 @@ class Enrollment(BaseModel):
 class GirlBase(BaseModel):
     name: str | None = Field(None, max_length=150)
     dob: date | None = None
-    age: int | None = Field(None, ge=5, le=30, description="Use when date of birth is unknown")
+    age: int | None = Field(None, ge=GIRL_MIN_AGE, le=GIRL_MAX_AGE, description="Use when date of birth is unknown")
     village_id: ObjectIdStr | None = None
     group_id: ObjectIdStr | None = None
     bal_panchayat_id: ObjectIdStr | None = Field(None, description="Bal Panchayat group, alongside her Kishori group")
@@ -47,18 +50,27 @@ class GirlBase(BaseModel):
     standard: str | None = Field(None, description="Class / standard")
     household: Household | None = None
     enrollment: Enrollment | None = None
-    phone: str | None = Field(None, pattern=r"^[6-9]\d{9}$")
+    phone: Mobile = None
     custom_fields: dict[str, Any] | None = None
 
     @field_validator("standard", mode="before")
     @classmethod
     def class_number_only(cls, v):
-        return normalise_standard(v)
+        v = normalise_standard(v)
+        if v and v.isdigit() and not 1 <= int(v) <= 12:
+            raise ValueError("Class must be from 1 to 12, or a course name such as B.A.")
+        return v
 
     @model_validator(mode="after")
     def dob_not_future(self):
-        if self.dob and self.dob > today_local():
-            raise ValueError("Date of birth cannot be in the future")
+        if self.dob:
+            today = today_local()
+            if self.dob > today:
+                raise ValueError("Date of birth cannot be in the future")
+            age = today.year - self.dob.year - ((today.month, today.day) < (self.dob.month, self.dob.day))
+            if not GIRL_MIN_AGE <= age <= GIRL_MAX_AGE:
+                raise ValueError(f"Date of birth gives an age of {age}. A girl must be {GIRL_MIN_AGE} to "
+                                 f"{GIRL_MAX_AGE} years old; check the year.")
         return self
 
 
@@ -94,8 +106,8 @@ class TransferToExternalRequest(BaseModel):
     reason: str = Field(min_length=2, max_length=1000, description="Reason for removal and transfer to external")
     notes: str | None = Field(None, max_length=2000, description="Additional notes or background")
     status: Literal["active", "follow_up", "closed"] = "active"
-    phone: str | None = Field(None, max_length=20)
-    alt_phone: str | None = Field(None, max_length=20)
+    phone: Mobile = None
+    alt_phone: Mobile = None
     location: str | None = Field(None, max_length=250)
     guardian_name: str | None = Field(None, max_length=150)
     guardian_relation: str | None = Field(None, max_length=50)

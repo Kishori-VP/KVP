@@ -169,6 +169,33 @@ def _provider_out(doc: dict) -> dict:
     return out
 
 
+@router.get("/providers/status")
+async def providers_status(db: Db, _: Stakeholder):
+    """What each outside service is running on, including services set by server environment
+    variables (which never appear in the editable provider list below)."""
+    from app.core.config import settings
+    from app.services.messaging import active_provider
+
+    sms = await active_provider(db)
+    sms_name = (sms or {}).get("provider_name")
+    return [
+        {"service": "ai_assistant", "configured": bool(settings.gemini_api_key.strip()), "source": "server",
+         "provider": "gemini", "detail": settings.gemini_chat_model if settings.gemini_api_key.strip() else None},
+        {"service": "sms", "configured": bool(sms) and sms_name != "console", "source": "provider_list" if sms else None,
+         "provider": sms_name,
+         "detail": "Messages are only logged, not sent" if sms_name == "console"
+         else None if sms else "No active SMS provider: family reminders are recorded as skipped"},
+        {"service": "email", "configured": settings.smtp_configured, "source": "server",
+         "provider": "smtp" if settings.smtp_configured else None, "detail": None},
+        {"service": "push", "configured": settings.push_configured, "source": "server",
+         "provider": "web_push" if settings.push_configured else None, "detail": None},
+        {"service": "scheduled_jobs", "configured": settings.scheduler_enabled or bool(settings.cron_secret.strip()),
+         "source": "server", "provider": "in_process" if settings.scheduler_enabled else ("cron" if settings.cron_secret.strip() else None),
+         "detail": None if settings.scheduler_enabled or settings.cron_secret.strip()
+         else "Alerts and reminders do not run: set CRON_SECRET and a cron (see backend/vercel.json)"},
+    ]
+
+
 @router.get("/providers")
 async def list_providers(db: Db, _: Stakeholder, provider_type: str | None = None):
     query = {"provider_type": provider_type} if provider_type else {}

@@ -1,5 +1,6 @@
 import { getCoords, prepareUpload } from '../lib/upload'
 import { confirmDelete } from '../components/ConfirmDelete'
+import { MediaGrid } from '../components/MediaGallery'
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Download, Send, Trash2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -160,25 +161,6 @@ function Expenditure({ ev, onSaved }) {
 function Media({ ev, onChange }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const [urls, setUrls] = useState({})
-  useEffect(() => {
-    let alive = true
-    const created = []
-    ;(async () => {
-      for (const m of ev.media || []) {
-        if (!m.content_type?.startsWith('image/')) continue
-        try {
-          const r = await api.get(`/media/${m.id}/file`, { responseType: 'blob' })
-          const u = URL.createObjectURL(r.data)
-          created.push(u)
-          if (alive) setUrls((p) => ({ ...p, [m.id]: u }))
-        } catch {
-          if (alive) setUrls((p) => ({ ...p, [m.id]: null })) // file missing
-        }
-      }
-    })()
-    return () => { alive = false; created.forEach(URL.revokeObjectURL) }
-  }, [ev.media])
   const upload = async (files) => {
     setBusy(true)
     setError(null)
@@ -209,16 +191,7 @@ function Media({ ev, onChange }) {
       </label>
     }>
       <ErrorBox message={error} />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {(ev.media || []).map((m) => (
-          <figure key={m.id} className="overflow-hidden rounded-lg border border-black/10">
-            {urls[m.id] ? <a href={urls[m.id]} target="_blank" rel="noreferrer"><img src={urls[m.id]} alt={m.caption || m.original_name} className="h-32 w-full object-cover" /></a> : <div className="flex h-32 items-center justify-center bg-gray-50 px-2 text-center text-xs text-gray-500">{urls[m.id] === null ? t('File not available') : m.content_type?.startsWith('image/') ? t('Loading…') : (m.original_name || m.content_type)}</div>}
-            <figcaption className="px-2 py-1 text-[11px] text-gray-500">
-              {fmtDateTime(m.uploaded_at)} {m.location ? `· ${t('GPS')} ✓` : <Badge tone="yellow">{t('No GPS')}</Badge>}
-            </figcaption>
-          </figure>
-        ))}
-      </div>
+      <MediaGrid media={ev.media} meta={(m) => <>{fmtDateTime(m.uploaded_at)} {m.location ? `· ${t('GPS')} ✓` : <Badge tone="yellow">{t('No GPS')}</Badge>}</>} />
       {!ev.media?.length && <p className="text-sm text-gray-500">{t('No photos yet. Location is attached automatically when the browser allows it.')}</p>}
     </Card>
   )

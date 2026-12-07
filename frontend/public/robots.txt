@@ -1,0 +1,4 @@
+# Only the public home page is meant for search engines; everything else needs a login.
+User-agent: *
+Allow: /home
+Disallow: /
