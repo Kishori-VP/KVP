@@ -21,6 +21,10 @@ const FORMATS = [
   { value: 'docx', label: 'Word' },
 ]
 const formatLabel = (f) => FORMATS.find((x) => x.value === f)?.label || f.toUpperCase()
+const HIDDEN_REPORT_TYPES = new Set(['target_achievement', 'past_vs_upcoming'])
+const reportTypeOptions = (types) => Object.entries(types?.report_types || types || {})
+  .filter(([value]) => !HIDDEN_REPORT_TYPES.has(value))
+  .map(([value, label]) => ({ value, label }))
 
 /** Tick any number of file formats; several are downloaded together as one ZIP. */
 function FormatPicker({ value, onChange, label = t('Formats') }) {
@@ -146,7 +150,7 @@ function RunReport() {
     <div className="space-y-4">
       <Card>
         <div className="flex flex-wrap items-end gap-2">
-          <Field label={t('Report')}><Select options={Object.entries(types?.report_types || {}).map(([value, label]) => ({ value, label }))} value={type} onChange={(e) => { setType(e.target.value); setReport(null) }} /></Field>
+          <Field label={t('Report')}><Select options={reportTypeOptions(types)} value={type} onChange={(e) => { setType(e.target.value); setReport(null) }} /></Field>
           <PeriodPicker value={period} onChange={setPeriod} />
           <Field label={t('Taluka')}><TalukaSelect value={scope.taluka_id} onChange={(v) => setScope({ taluka_id: v, village_id: '' })} /></Field>
           <Field label={t('Village')}><VillageSelect value={scope.village_id} talukaId={scope.taluka_id} onChange={(v) => setScope({ ...scope, village_id: v })} /></Field>
@@ -204,7 +208,7 @@ function TemplateBuilder({ onClose, onSaved, types }) {
       <ErrorBox message={error} />
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('Template name *')}><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-        <Field label={t('Report type')}><Select options={Object.entries(types || {}).map(([value, label]) => ({ value, label }))} value={f.report_type} onChange={(e) => setF({ ...f, report_type: e.target.value, sel: {}, summary_labels: [] })} /></Field>
+        <Field label={t('Report type')}><Select options={reportTypeOptions(types)} value={f.report_type} onChange={(e) => setF({ ...f, report_type: e.target.value, sel: {}, summary_labels: [] })} /></Field>
         <Field label={t('Default period')}><Select options={['daily', 'weekly', 'monthly', 'quarterly', 'yearly']} value={f.default_period} onChange={(e) => setF({ ...f, default_period: e.target.value })} /></Field>
         <Field label={t('Custom title')}><Input value={f.title || ''} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
         <Field label={t('Taluka scope')}><TalukaSelect value={f.taluka_id} onChange={(v) => setF({ ...f, taluka_id: v, village_id: '' })} /></Field>
@@ -354,7 +358,7 @@ function Schedules() {
           <Field label={t('Name *')}><Input value={f.name || ''} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           {SHOW_TEMPLATES && <Field label={t('Source')}><Select options={[{ value: 'type', label: t('Standard report') }, { value: 'template', label: t('Saved template') }]} value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} /></Field>}
           {f.source === 'type' || !SHOW_TEMPLATES
-            ? <Field label={t('Report')}><Select options={Object.entries(types?.report_types || {}).map(([value, label]) => ({ value, label }))} value={f.report_type} onChange={(e) => setF({ ...f, report_type: e.target.value })} /></Field>
+            ? <Field label={t('Report')}><Select options={reportTypeOptions(types)} value={f.report_type} onChange={(e) => setF({ ...f, report_type: e.target.value })} /></Field>
             : <Field label={t('Template')}><Select options={(templates || []).map((tpl) => ({ value: tpl.id, label: tpl.name }))} placeholder={t('Select…')} value={f.template_id || ''} onChange={(e) => setF({ ...f, template_id: e.target.value })} /></Field>}
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('Frequency')}><Select options={['daily', 'weekly', 'monthly', 'quarterly', 'yearly']} value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value })} /></Field>

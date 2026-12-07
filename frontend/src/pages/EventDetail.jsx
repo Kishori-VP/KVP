@@ -288,7 +288,8 @@ export default function EventDetail() {
   if (!ev) return <Spinner />
   const onSaved = () => reload()
   const att = ev.attendance_summary
-  const stages = STAGES.filter((stage) => !(isFieldTeam && stage.value === 'expenditure'))
+  const stages = STAGES.filter((stage) => !(isFieldTeam && stage.value === 'expenditure')
+    && !(isVolunteer && stage.value === 'checklists'))
   const stageIdx = stages.findIndex((s) => s.value === tab)
   const goStage = (i) => { setTab(stages[i].value); stepperRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
   const stageDone = {
@@ -356,7 +357,7 @@ export default function EventDetail() {
           </Card>
         </div>
       )}
-      {tab === 'checklists' && <div className="grid gap-4 lg:grid-cols-2">{!isFieldTeam && <Checklist ev={ev} which="pre" onSaved={onSaved} />}<Checklist ev={ev} which="post" onSaved={onSaved} /></div>}
+      {!isVolunteer && tab === 'checklists' && <div className="grid gap-4 lg:grid-cols-2">{!isFieldTeam && <Checklist ev={ev} which="pre" onSaved={onSaved} />}<Checklist ev={ev} which="post" onSaved={onSaved} /></div>}
       {tab === 'attendance' && <Attendance key={ev.updated_at} ev={ev} onSaved={onSaved} />}
       {tab === 'report' && <ReportForm ev={ev} onSaved={onSaved} />}
       {!isFieldTeam && tab === 'expenditure' && <Expenditure ev={ev} onSaved={onSaved} />}
