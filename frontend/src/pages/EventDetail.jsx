@@ -8,7 +8,7 @@ import api, { download, errorMessage } from '../lib/api'
 import { fmtDateTime, humanize } from '../lib/format'
 import { lookupLabel, useAction, useFetch, useLookups } from '../lib/hooks'
 import { locale, localName, t } from '../lib/i18n'
-import { useAuth } from '../lib/auth'
+import { isFieldWorker, useAuth } from '../lib/auth'
 
 /** Village meeting covering several groups: tick each group as its meeting is held, then Save. */
 function GroupsDone({ ev, onSaved, readOnly }) {
@@ -98,8 +98,7 @@ function Attendance({ ev, onSaved }) {
         <div className="max-h-96 overflow-y-auto">
           <Table columns={[
             { key: 'present', label: t('Present'), render: (g) => <input type="checkbox" className="h-4 w-4" checked={Boolean(present[g.id])} onChange={(e) => setPresent({ ...present, [g.id]: e.target.checked })} /> },
-            { key: 'girl_code', label: t('Girl ID') },
-            { key: 'name', label: t('Name'), render: (g) => localName(g) || '—' },
+            { key: 'name', label: t('Girl name'), render: (g) => localName(g) || '—' },
             { key: 'current_age', label: t('Age') },
           ]} rows={girls} empty={t('No girls registered in this village.')} />
         </div>
@@ -235,11 +234,11 @@ const STAGES = [
 ]
 
 /** Stage-wise stepper: all stages fit the width (no sideways scrolling); finished stages get a tick. */
-function StageStepper({ value, onChange, done }) {
-  const current = STAGES.findIndex((s) => s.value === value)
+function StageStepper({ stages, value, onChange, done }) {
+  const current = stages.findIndex((s) => s.value === value)
   return (
-    <ol className="grid grid-cols-6 gap-0.5 rounded-2xl border border-gray-200/80 bg-white px-1.5 py-3 shadow-sm sm:px-3">
-      {STAGES.map((s, i) => {
+    <ol className={cx('grid gap-0.5 rounded-2xl border border-gray-200/80 bg-white px-1.5 py-3 shadow-sm sm:px-3', stages.length === 5 ? 'grid-cols-5' : 'grid-cols-6')}>
+      {stages.map((s, i) => {
         const active = i === current
         const complete = done[s.value]
         return (
@@ -272,6 +271,7 @@ export default function EventDetail() {
   const { id } = useParams()
   const nav = useNavigate()
   const { user } = useAuth()
+  const isFieldTeam = isFieldWorker(user)
   const isVolunteer = user?.role === 'volunteer'
   const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'stakeholder'
   const isReadOnly = user?.role === 'admin_2'
@@ -288,11 +288,14 @@ export default function EventDetail() {
   if (!ev) return <Spinner />
   const onSaved = () => reload()
   const att = ev.attendance_summary
-  const stageIdx = STAGES.findIndex((s) => s.value === tab)
-  const goStage = (i) => { setTab(STAGES[i].value); stepperRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+  const stages = STAGES.filter((stage) => !(isFieldTeam && stage.value === 'expenditure'))
+  const stageIdx = stages.findIndex((s) => s.value === tab)
+  const goStage = (i) => { setTab(stages[i].value); stepperRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
   const stageDone = {
     overview: true,
-    checklists: (ev.pre_checklist || []).length > 0 && ev.pre_checklist.every((x) => x.done),
+    checklists: isFieldTeam
+      ? (ev.post_checklist || []).length > 0 && ev.post_checklist.every((x) => x.done)
+      : (ev.pre_checklist || []).length > 0 && ev.pre_checklist.every((x) => x.done),
     attendance: (att?.total_present || 0) > 0,
     report: Boolean(ev.report),
     expenditure: (ev.expenditure?.items || []).length > 0,
@@ -333,7 +336,7 @@ export default function EventDetail() {
       <ErrorBox message={actErr} />
       {smsResult && <div className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900">SMS: {Object.entries(smsResult).filter(([, n]) => n).map(([k, n]) => `${n} ${humanize(k).toLowerCase()}`).join(' · ') || t('no recipients')}</div>}
       <div className="flex flex-wrap gap-2"><StatusBadge value={ev.display_status} />{ev.is_historical && <Badge>{t('Back-dated')}</Badge>}{ev.notify_participants && <Badge tone="blue">{t('SMS reminders on')}</Badge>}</div>
-      <div ref={stepperRef} className="scroll-mt-4"><StageStepper value={tab} onChange={setTab} done={stageDone} /></div>
+      <div ref={stepperRef} className="scroll-mt-4"><StageStepper stages={stages} value={tab} onChange={setTab} done={stageDone} /></div>
       {tab === 'overview' && (
         <div className="grid gap-4 lg:grid-cols-2">
           {ev.track_groups && <GroupsDone ev={ev} onSaved={onSaved} readOnly={isReadOnly} />}
@@ -341,7 +344,7 @@ export default function EventDetail() {
             <DefinitionList items={[
               ['Location', ev.location_name], ['Responsible volunteer', ev.responsible_volunteer?.name], ['Invited groups', ev.groups?.map((g) => g.name).join(', ')],
               ['Expected participants', ev.expected_participants], ['Girls present', att.girls_present], ['Other participants', att.other_participants],
-              ['Planned budget', ev.planned_budget ? `₹${ev.planned_budget}` : '—'], ['Spent', `₹${ev.expenditure?.total || 0}`],
+              ...(!isFieldTeam ? [['Planned budget', ev.planned_budget ? `₹${ev.planned_budget}` : '—'], ['Spent', `₹${ev.expenditure?.total || 0}`]] : []),
             ]} />
             {ev.objective && <p className="mt-3 text-sm text-gray-700"><b>{t('Objective:')}</b> {ev.objective}</p>}
             {ev.cancel_reason && <p className="mt-3 text-sm text-red-700"><b>{t('Cancelled:')}</b> {ev.cancel_reason}</p>}
@@ -353,15 +356,15 @@ export default function EventDetail() {
           </Card>
         </div>
       )}
-      {tab === 'checklists' && <div className="grid gap-4 lg:grid-cols-2"><Checklist ev={ev} which="pre" onSaved={onSaved} /><Checklist ev={ev} which="post" onSaved={onSaved} /></div>}
+      {tab === 'checklists' && <div className="grid gap-4 lg:grid-cols-2">{!isFieldTeam && <Checklist ev={ev} which="pre" onSaved={onSaved} />}<Checklist ev={ev} which="post" onSaved={onSaved} /></div>}
       {tab === 'attendance' && <Attendance key={ev.updated_at} ev={ev} onSaved={onSaved} />}
       {tab === 'report' && <ReportForm ev={ev} onSaved={onSaved} />}
-      {tab === 'expenditure' && <Expenditure ev={ev} onSaved={onSaved} />}
+      {!isFieldTeam && tab === 'expenditure' && <Expenditure ev={ev} onSaved={onSaved} />}
       {tab === 'media' && <Media ev={ev} onChange={reload} />}
       <div className="flex items-center justify-between gap-2 border-t border-gray-100 pt-3">
         <Button variant="secondary" icon={ChevronLeft} disabled={stageIdx <= 0} onClick={() => goStage(stageIdx - 1)}>{t('Back')}</Button>
-        <span className="text-xs text-gray-500">{t('Step {n} of {total}', { n: stageIdx + 1, total: STAGES.length })}</span>
-        <Button disabled={stageIdx >= STAGES.length - 1} onClick={() => goStage(stageIdx + 1)}>{t('Next')} <ChevronRight className="h-4 w-4" /></Button>
+        <span className="text-xs text-gray-500">{t('Step {n} of {total}', { n: stageIdx + 1, total: stages.length })}</span>
+        <Button disabled={stageIdx >= stages.length - 1} onClick={() => goStage(stageIdx + 1)}>{t('Next')} <ChevronRight className="h-4 w-4" /></Button>
       </div>
       {!isVolunteer && isSuperAdmin && <Modal open={cancel} title={t('Cancel event')} onClose={() => setCancel(false)}
         footer={<><Button variant="secondary" onClick={() => setCancel(false)}>{t('Keep')}</Button><Button variant="danger" busy={busy} disabled={reason.length < 3} onClick={doCancel}>{t('Cancel event')}</Button></>}>

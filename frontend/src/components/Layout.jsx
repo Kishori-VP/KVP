@@ -59,7 +59,6 @@ const NAV = [
     section: 'Team',
     items: [
       { to: '/volunteers', label: 'Volunteers', icon: UserCog },
-      { to: '/targets', label: 'Targets', icon: Target },
       { to: '/users', label: 'Users', icon: Users },
       { to: '/attendance', label: 'Volunteer attendance', icon: ClipboardCheck },
     ],
@@ -95,9 +94,8 @@ const VOLUNTEER_NAV = [
     items: [
       { to: '/', label: 'Attendance', icon: ClipboardCheck, end: true },
       { to: '/field', label: 'Visits', icon: ClipboardList },
+      { to: '/targets', label: 'Targets', icon: Target },
       { to: '/girls', label: 'Girls', icon: Users },
-      { to: '/children', label: 'Children (Bal Panchayat)', icon: Baby },
-      { to: '/external-girls', label: 'External girls', icon: GraduationCap },
       { to: '/events', label: 'Events', icon: CalendarDays },
     ],
   },

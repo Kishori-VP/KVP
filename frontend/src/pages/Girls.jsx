@@ -176,7 +176,8 @@ function visibleColumns(rows, columns) {
 export default function Girls() {
   const nav = useNavigate()
   const { user } = useAuth()
-  const canCreate = isFieldWorker(user) || user?.role === 'super_admin' || user?.role === 'stakeholder'
+  const isVolunteer = user?.role === 'volunteer'
+  const canCreate = !isVolunteer && (isFieldWorker(user) || user?.role === 'super_admin' || user?.role === 'stakeholder')
   const [filters, setFilters] = useState(() => user?.role === 'volunteer' ? { ...EMPTY, village_id: user.village_id || '' } : EMPTY)
   const [page, setPage] = useState(1)
   const [creating, setCreating] = useState(false)
@@ -189,6 +190,14 @@ export default function Girls() {
     <div>
       <PageHeader title={t('Girls (beneficiaries)')} subtitle={t('Unique Girl IDs, profiles and participation')} actions={canCreate ? <Button icon={Plus} onClick={() => setCreating(true)}>{t('Register girl')}</Button> : null} />
       <Card padded={false}>
+        {isVolunteer ? (
+          <div className="border-b border-gray-100 p-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+              <input className="w-full rounded-lg border border-gray-300 py-2.5 sm:py-2 pl-9 pr-3 text-base sm:text-sm" placeholder={t('Search name or Girl ID')} value={filters.q} onChange={(e) => set('q', e.target.value)} />
+            </div>
+          </div>
+        ) : (
         <div className="grid gap-2 border-b border-gray-100 p-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="relative lg:col-span-2">
             <Search className="pointer-events-none absolute left-3 top-3 sm:top-2.5 h-4 w-4 text-gray-400" />
@@ -210,13 +219,18 @@ export default function Girls() {
           <Select options={[{ value: 'true', label: t('Incomplete profiles') }, { value: 'false', label: t('Complete profiles') }]} placeholder={t('Any profile')} value={filters.profile_incomplete} onChange={(e) => set('profile_incomplete', e.target.value)} />
           </div>
         </div>
+        )}
         <ErrorBox message={error} />
         {loading && !data ? <Spinner /> : (
           <>
             <div className="px-3 pt-2 text-xs text-gray-500">{t('{n} girls', { n: data?.total?.toLocaleString(locale()) })}</div>
             <Table
-              onRowClick={(r) => nav(`/girls/${r.id}`)}
-              columns={visibleColumns(data?.items, [
+              onRowClick={isVolunteer ? undefined : (r) => nav(`/girls/${r.id}`)}
+              columns={isVolunteer ? [
+                { key: 'girl_code', label: t('Girl ID'), className: 'whitespace-nowrap font-medium', always: true },
+                { key: 'name', label: t('Name'), always: true, render: (r) => localName(r) || <span className="text-gray-400">{t('Not recorded')}</span> },
+                { key: 'phone', label: t('Mobile'), className: 'whitespace-nowrap', value: (r) => r.phone || r.household?.phone },
+              ] : visibleColumns(data?.items, [
                 { key: 'girl_code', label: t('Girl ID'), className: 'whitespace-nowrap font-medium', always: true },
                 { key: 'name', label: t('Name'), always: true, render: (r) => localName(r) || <span className="text-gray-400">{t('Not recorded')}</span> },
                 { key: 'current_age', label: t('Age'), value: (r) => r.current_age },

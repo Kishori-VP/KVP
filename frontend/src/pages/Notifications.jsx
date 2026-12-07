@@ -87,7 +87,9 @@ export default function Notifications() {
         {loading && !data ? <Spinner /> : (
           <ul className="divide-y divide-gray-100">
             {(data?.items || []).map((n) => {
-              const to = n.entity_type && LINK[n.entity_type]?.(n.entity_id)
+              const to = n.entity_type === 'target' && user?.role !== 'volunteer'
+                ? null
+                : (n.entity_type && LINK[n.entity_type]?.(n.entity_id))
               const body = (
                 <div className={cx('flex gap-3 px-4 py-3', !n.is_read && 'bg-brand-50/50')}>
                   <span className={cx('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.is_read ? 'bg-transparent' : 'bg-brand-600')} />

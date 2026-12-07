@@ -324,6 +324,21 @@ async def my_report(db: Db, user: CurrentUser, start_date: date | None = None, e
     s, e = day_range(start, end)
     visits = await db[c.HOME_VISITS].find({"volunteer_id": user["_id"],
                                             "visit_date": {"$gte": s, "$lt": e}}).sort("visit_date", -1).to_list()
+    visit_ids = [girl_id for visit in visits for girl_id in visit.get("girl_ids", [])]
+    girl_names = {
+        girl["_id"]: girl.get("name") or girl.get("name_en") or girl.get("girl_code")
+        async for girl in db[c.GIRLS].find(
+            {"_id": {"$in": oids([str(girl_id) for girl_id in visit_ids])}},
+            {"name": 1, "name_en": 1, "girl_code": 1},
+        )
+    }
+    enriched_visits = [
+        {
+            **serialize(visit),
+            "girl_names": [girl_names.get(girl_id) for girl_id in visit.get("girl_ids", []) if girl_names.get(girl_id)],
+        }
+        for visit in visits
+    ]
     reports = await db[c.ACTIVITY_REPORTS].find({"volunteer_id": user["_id"],
                                                   "report_date": {"$gte": s, "$lt": e}}).sort("report_date", -1).to_list()
     events = await db[c.EVENTS].find({"responsible_volunteer_id": user["_id"],
@@ -332,7 +347,7 @@ async def my_report(db: Db, user: CurrentUser, start_date: date | None = None, e
                                              "period_start": {"$lte": to_dt(end)}, "period_end": {"$gte": to_dt(start)}}).to_list()
     targets = await with_progress(db, target_docs)
     return {"assigned": True, "village_id": str(vids[0]), "village_ids": [str(v) for v in vids], "start_date": start, "end_date": end,
-            "summary": summary, "targets": serialize(targets), "visits": serialize(visits),
+            "summary": summary, "targets": serialize(targets), "visits": enriched_visits,
             "activity_reports": serialize(reports), "events": serialize(events)}
 
 

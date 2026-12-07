@@ -137,36 +137,6 @@ function VillagesCard({ taluka }) {
   )
 }
 
-function TargetsCard({ taluka }) {
-  const { data } = useFetch('/dashboard/targets', { taluka_id: taluka || undefined })
-  return (
-    <Card title={t('Volunteer target achievement (current active targets)')} actions={<Link to="/targets" className="text-xs text-brand-700 hover:underline">{t('Manage targets →')}</Link>}>
-      {!data ? <Spinner /> : (
-        <Table
-          empty={t('No active targets running. Set targets under Targets.')}
-          rowKey={(r) => r.volunteer_id}
-          columns={[
-            { key: 'name', label: t('Volunteer'), render: (r) => <Link className="font-medium text-brand-700 hover:underline" to={`/volunteers/${r.volunteer_id}`}>{r.name}</Link> },
-            { key: 'targets', label: t('Active targets'), render: (r) => (
-              <div className="flex flex-wrap gap-1.5">
-                {(r.targets || []).map((tg) => (
-                  <span key={tg.id} className="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-800">
-                    <span className="font-medium">{tg.title}</span>: {tg.achieved || 0}/{tg.target_value}
-                  </span>
-                ))}
-                {!(r.targets?.length) && <span className="text-xs text-gray-400">{t('None')}</span>}
-              </div>
-            )},
-            { key: 'avg', label: t('Average achievement'), render: (r) => <ProgressBar pct={r.avg_achievement_pct} /> },
-            { key: 'at_risk_or_missed', label: t('At risk / missed'), className: 'tabular text-right' },
-          ]}
-          rows={data.volunteers}
-        />
-      )}
-    </Card>
-  )
-}
-
 function HealthCard({ taluka }) {
   const { data } = useFetch('/dashboard/health', { taluka_id: taluka })
   const { data: part } = useFetch('/dashboard/participation', { taluka_id: taluka })
@@ -303,7 +273,7 @@ function Drilldown() {
             onRowClick={current.level === 'girl' ? undefined : next}
             columns={[
               { key: 'name', label: humanize(current.level), render: (r) => current.level === 'girl'
-                ? <Link to={`/girls/${r.id}`} className="text-brand-700 hover:underline">{r.girl_code} {r.name && `· ${localName(r)}`}</Link>
+                ? <Link to={`/girls/${r.id}`} className="text-brand-700 hover:underline">{localName(r) || r.name || '—'}</Link>
                 : <span className="text-brand-700">{localName(r)}</span> },
               ...metricCols.map((k) => ({ key: k, label: humanize(k), render: (r) => (typeof r[k] === 'string' && r[k].includes('_') ? <StatusBadge value={r[k]} /> : fmtNum(r[k])) })),
             ]}
@@ -345,7 +315,6 @@ export default function Dashboard() {
         <div className="xl:col-span-2"><VillagesCard taluka={taluka} /></div>
         <HealthCard taluka={taluka} />
       </div>
-      <TargetsCard taluka={taluka} />
       <PastUpcoming taluka={taluka} />
       <Drilldown />
     </div>

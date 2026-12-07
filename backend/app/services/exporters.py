@@ -379,7 +379,7 @@ def event_report(ev: dict, fmt: str) -> tuple[bytes, str, str]:
          "rows": [{"k": label, "v": report_part.get(key)} for key, label in (
              ("activities_conducted", "Activities conducted"), ("outcomes", "Outcomes"),
              ("observations", "Observations"), ("issues", "Issues"), ("follow_up_actions", "Follow-up actions"))]},
-        {"title": "Attendance", "columns": [{"key": "girl_code", "label": "Girl ID"}, {"key": "name", "label": "Name"},
+        {"title": "Attendance", "columns": [{"key": "name", "label": "Girl name"},
                                             {"key": "present", "label": "Present"}],
          "rows": ev.get("attendance") or []},
         {"title": "Pre-event checklist", "columns": [{"key": "item", "label": "Item"}, {"key": "done", "label": "Done"},

@@ -9,10 +9,11 @@ import api from '../lib/api'
 import { fmtDate, fmtDateTime, humanize, todayISO } from '../lib/format'
 import { lookupLabel, useAction, useFetch, useLookups } from '../lib/hooks'
 import { locale, t } from '../lib/i18n'
-import { useAuth } from '../lib/auth'
+import { isFieldWorker, useAuth } from '../lib/auth'
 
 export function EventForm({ onSaved, onCancel }) {
   const { user } = useAuth()
+  const isFieldTeam = isFieldWorker(user)
   const isVolunteer = user?.role === 'volunteer'
   const myVillageIds = user?.village_ids || (user?.village_id ? [user.village_id] : [])
   const [f, setF] = useState({ village_id: isVolunteer && myVillageIds.length === 1 ? myVillageIds[0] : undefined, event_date: todayISO(), start_time: '10:00', group_ids: [], expected_participants: 0, is_historical: false, notify_participants: false })
@@ -40,7 +41,7 @@ export function EventForm({ onSaved, onCancel }) {
         <Field label={t('Location')}><Input placeholder={t('e.g. ZP school hall')} value={f.location_name || ''} onChange={(e) => set('location_name', e.target.value)} /></Field>
         {!isVolunteer && <Field label={t('Responsible volunteer')}><VolunteerSelect villageId={f.village_id} value={f.responsible_volunteer_id} onChange={(v) => set('responsible_volunteer_id', v)} placeholder={t('None')} /></Field>}
         <Field label={t('Expected participants')}><Input type="number" min={0} value={f.expected_participants} onChange={(e) => set('expected_participants', e.target.value)} /></Field>
-        <Field label={t('Planned budget (₹)')}><Input type="number" min={0} value={f.planned_budget || ''} onChange={(e) => set('planned_budget', e.target.value)} /></Field>
+        {!isFieldTeam && <Field label={t('Planned budget (₹)')}><Input type="number" min={0} value={f.planned_budget || ''} onChange={(e) => set('planned_budget', e.target.value)} /></Field>}
         <Field label={t('Objective')} className="sm:col-span-2"><Textarea value={f.objective || ''} onChange={(e) => set('objective', e.target.value)} /></Field>
       </div>
       <Field label={t('Invited Kishori Groups')} group><GroupMultiSelect villageId={f.village_id} value={f.group_ids} onChange={(v) => set('group_ids', v)} /></Field>

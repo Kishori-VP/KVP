@@ -13,11 +13,11 @@ function monthStart() {
 function exportCsv(data) {
   if (!data) return
   const rows = [
-    ['Type', 'Date', 'Title / activities', 'Status', 'Notes'],
-    ...(data.visits || []).map((r) => ['Home visit', r.visit_date, r.purpose, r.status, r.observations || r.notes || '']),
-    ...(data.activity_reports || []).map((r) => ['Daily report', r.report_date, (r.activities || []).join('; '), r.approval?.status || '', r.topics_discussed || '']),
-    ...(data.events || []).map((r) => ['Event', r.start_at, r.title, r.status, r.report?.outcomes || '']),
-    ...(data.targets || []).map((r) => ['Target', r.period_start, r.title, r.progress?.status || '', `${r.progress?.achieved || 0}/${r.target_value}`]),
+    ['Type', 'Date', 'Title / activities', 'Girl names', 'Status', 'Notes'],
+    ...(data.visits || []).map((r) => ['Home visit', r.visit_date, r.purpose, (r.girl_names || []).join('; '), r.status, r.observations || r.notes || '']),
+    ...(data.activity_reports || []).map((r) => ['Daily report', r.report_date, (r.activities || []).join('; '), '', r.approval?.status || '', r.topics_discussed || '']),
+    ...(data.events || []).map((r) => ['Event', r.start_at, r.title, '', r.status, r.report?.outcomes || '']),
+    ...(data.targets || []).map((r) => ['Target', r.period_start, r.title, '', r.progress?.status || '', `${r.progress?.achieved || 0}/${r.target_value}`]),
   ]
   const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n')
   const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8;' })
@@ -82,7 +82,7 @@ export default function VolunteerReports() {
           { key: 'visit_date', label: t('Date'), render: (r) => fmtDate(r.visit_date) },
           { key: 'purpose', label: t('Purpose'), render: (r) => humanize(r.purpose) },
           { key: 'status', label: t('Status'), render: (r) => <StatusBadge value={r.status} /> },
-          { key: 'girls', label: t('Girls reached'), render: (r) => r.girl_ids?.length || 0 },
+          { key: 'girl_names', label: t('Girl names'), render: (r) => (r.girl_names || []).join(', ') || '—' },
           { key: 'approval', label: t('Review'), render: (r) => <StatusBadge value={r.approval?.status} /> },
         ]} rows={data?.visits || []} empty={t('No visits in this report period.')} />
       </Card>

@@ -228,10 +228,16 @@ async def home_visits_report(db, start, end, period, scope):
     s, e = day_range(start, end)
     rows = []
     async for h in db[c.HOME_VISITS].find({"village_id": {"$in": vids}, "visit_date": {"$gte": s, "$lt": e}}).sort("visit_date", 1):
-        codes = [g["girl_code"] async for g in db[c.GIRLS].find({"_id": {"$in": h.get("girl_ids", [])}}, {"girl_code": 1})]
+        names = [
+            g.get("name") or g.get("name_en") or g.get("girl_code")
+            async for g in db[c.GIRLS].find(
+                {"_id": {"$in": h.get("girl_ids", [])}},
+                {"girl_code": 1, "name": 1, "name_en": 1},
+            )
+        ]
         risks = [k for k, v in (h.get("risk_indicators") or {}).items() if v is True]
         rows.append({"date": h["visit_date"].date(), "volunteer": users.get(h["volunteer_id"]), "village": vnames.get(h["village_id"]),
-                     "status": h["status"], "purpose": h["purpose"], "girls": codes, "risks": risks,
+                     "status": h["status"], "purpose": h["purpose"], "girls": names, "risks": risks,
                      "observations": (h.get("observations") or "")[:200], "gps": "Yes" if h.get("gps") else "No"})
     per_village = []
     upto = min(end, today_local())
@@ -246,7 +252,7 @@ async def home_visits_report(db, start, end, period, scope):
                 {"title": "Home visits by village", "columns": [col("village", "Village"), col("home_visits", "Home visits")],
                  "rows": per_village, "totals": _totals(per_village, ["home_visits"])},
                 {"title": "Visit records", "columns": [col("date", "Date"), col("volunteer", "Volunteer"), col("village", "Village"),
-                                                       col("status", "Status"), col("purpose", "Purpose"), col("girls", "Girl IDs"),
+                                                       col("status", "Status"), col("purpose", "Purpose"), col("girls", "Girl names"),
                                                        col("risks", "Risk flags"), col("observations", "Observations"), col("gps", "GPS")],
                  "rows": rows},
             ]}

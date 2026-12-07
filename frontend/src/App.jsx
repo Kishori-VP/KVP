@@ -140,10 +140,10 @@ export default function App() {
             }
           >
             <Route index element={<RoleHome />} />
-            <Route path="girls" element={<Girls />} />
-            <Route path="children" element={<Children />} />
-            <Route path="girls/:id" element={<GirlDetail />} />
-            <Route path="external-girls" element={<ExternalGirls />} />
+            <Route path="girls" element={<RoleSwitch stakeholder={<Girls />} volunteer={<Girls />} />} />
+            <Route path="children" element={<StakeholderOnly><Children /></StakeholderOnly>} />
+            <Route path="girls/:id" element={<StakeholderOnly><GirlDetail /></StakeholderOnly>} />
+            <Route path="external-girls" element={<StakeholderOnly><ExternalGirls /></StakeholderOnly>} />
             <Route path="cases" element={<StakeholderOnly><Cases /></StakeholderOnly>} />
             <Route path="cases/:id" element={<StakeholderOnly><CaseDetail /></StakeholderOnly>} />
             <Route path="events" element={<Events />} />
@@ -151,7 +151,7 @@ export default function App() {
             <Route path="field" element={<RoleSwitch stakeholder={<FieldRecords />} volunteer={<VolunteerFieldRecords />} />} />
             <Route path="volunteers" element={<StakeholderOnly><Volunteers /></StakeholderOnly>} />
             <Route path="volunteers/:id" element={<StakeholderOnly><VolunteerDetail /></StakeholderOnly>} />
-            <Route path="targets" element={<StakeholderOnly><Targets /></StakeholderOnly>} />
+            <Route path="targets" element={<VolunteerOnly><Targets /></VolunteerOnly>} />
             <Route path="users" element={<StakeholderOnly><Users /></StakeholderOnly>} />
             <Route path="master" element={<StakeholderOnly><MasterData /></StakeholderOnly>} />
             <Route path="villages" element={<StakeholderOnly><Villages /></StakeholderOnly>} />
