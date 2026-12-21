@@ -124,7 +124,7 @@ export function GroupMultiSelect({ villageId, villageIds, value = [], onChange }
         >
           <input type="checkbox" className="sr-only" checked={value.includes(g.id)} onChange={() => toggle(g.id)} />
           {localName(g)} {g.group_type === 'bal_panchayat' && <span className="text-gray-400">(BP)</span>}
-          {ids.length > 1 && <span className="text-gray-400"> · {villageName(g.village_id)}</span>}
+          {(ids.length > 1 || !ids.includes(g.village_id)) && <span className="text-gray-400"> · {villageName(g.village_id)}</span>}
         </label>
       ))}
     </div>

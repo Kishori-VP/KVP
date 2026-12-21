@@ -21,7 +21,7 @@ class EventCreate(BaseModel):
     end_time: str | None = Field(None, pattern=TIME)
     responsible_volunteer_id: ObjectIdStr | None = None
     expected_participants: int = Field(0, ge=0)
-    group_ids: list[ObjectIdStr] = Field(default_factory=list, description="Kishori Groups invited")
+    group_ids: list[ObjectIdStr] = Field(default_factory=list, description="Kishori / Bal Panchayat groups invited")
     pre_checklist: list[str] | None = Field(None, description="Defaults from the event type if omitted")
     post_checklist: list[str] | None = None
     planned_budget: float | None = Field(None, ge=0)
@@ -71,6 +71,11 @@ class AttendanceEntry(BaseModel):
     present: bool = True
 
 
+class ChildAttendanceEntry(BaseModel):
+    member_id: str = Field(min_length=1, description="Bal Panchayat member id (boys and unregistered girls)")
+    present: bool = True
+
+
 class OtherParticipants(BaseModel):
     boys: int = Field(0, ge=0)
     parents: int = Field(0, ge=0)
@@ -81,8 +86,11 @@ class OtherParticipants(BaseModel):
 
 class AttendanceUpdate(BaseModel):
     entries: list[AttendanceEntry] = Field(default_factory=list)
+    child_entries: list[ChildAttendanceEntry] = Field(
+        default_factory=list, description="Bal Panchayat children who are not registered girls (boys included)"
+    )
     mark_groups_present: list[ObjectIdStr] = Field(
-        default_factory=list, description="Shortcut: mark every girl of these groups present"
+        default_factory=list, description="Shortcut: mark every girl and Bal Panchayat child of these groups present"
     )
     other_participants: OtherParticipants | None = None
     replace: bool = Field(False, description="Replace the whole attendance list instead of merging")

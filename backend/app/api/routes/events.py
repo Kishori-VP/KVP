@@ -37,6 +37,7 @@ from app.services.events import (
     ongoing_cutoff,
     remind_participants,
     status_query,
+    event_roster,
     summarize_attendance,
 )
 from app.services.lookups import ensure_code, get_lookup
@@ -397,7 +398,7 @@ async def get_event(event_id: str, db: Db, user: Annotated[dict, Depends(require
         a["name"] = g.get("name") if g else None
         a["name_en"] = g.get("name_en") if g else None
     out["village"] = serialize(await db[c.VILLAGES].find_one({"_id": ev["village_id"]}, {"name": 1, "name_mr": 1}))
-    out["groups"] = serialize(await db[c.GROUPS].find({"_id": {"$in": ev.get("group_ids", [])}}, {"name": 1, "name_en": 1}).to_list())
+    out["groups"] = serialize(await db[c.GROUPS].find({"_id": {"$in": ev.get("group_ids", [])}}, {"name": 1, "name_en": 1, "group_type": 1}).to_list())
     if ev.get("responsible_volunteer_id"):
         out["responsible_volunteer"] = serialize(
             await db[c.USERS].find_one({"_id": ev["responsible_volunteer_id"]}, {"name": 1, "phone": 1}))
@@ -523,6 +524,14 @@ async def update_groups_done(event_id: str, body: GroupsDone, db: Db,
     return event_out(await db[c.EVENTS].find_one({"_id": ev["_id"]}), full=True)
 
 
+@router.get("/{event_id}/roster")
+async def get_roster(event_id: str, db: Db, user: Annotated[dict, Depends(require_permission("events", "read"))]):
+    """Attendance sheet: the village's girls, every member of the invited groups (girls from other
+    villages included) and the Bal Panchayat children, boys included, with their group ids."""
+    ev = await _load(db, event_id, user)
+    return await event_roster(db, ev)
+
+
 @router.put("/{event_id}/attendance")
 async def update_attendance(event_id: str, body: AttendanceUpdate, db: Db,
                             user: Annotated[dict, Depends(require_permission("events", "update"))]):
@@ -532,34 +541,53 @@ async def update_attendance(event_id: str, body: AttendanceUpdate, db: Db,
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Attendance can only be captured once the event has started")
     now = utcnow()
     current = {} if body.replace else {a["girl_id"]: a for a in ev.get("attendance", [])}
+    current_kids = {} if body.replace else {a["member_id"]: a for a in ev.get("child_attendance", [])}
 
-    requested = {oid(e.girl_id): e.present for e in body.entries}
-    group_ids = await _groups(db, body.mark_groups_present, ev["village_id"])
+    # Who may be marked: the village's girls, the girls and Bal Panchayat children of the invited
+    # groups (even from another village) and of the village's own Bal Panchayats.
+    roster = await event_roster(db, ev)
+    people = {(p["kind"], p["id"]): p for p in roster["people"]}
+    requested = {str(oid(e.girl_id)): e.present for e in body.entries}
+    requested_kids = {e.member_id: e.present for e in body.child_entries}
+    group_ids = {str(g) for g in await _groups(db, body.mark_groups_present, ev["village_id"])}
     if group_ids:
-        async for g in db[c.GIRLS].find({
-            "$or": [{"group_id": {"$in": group_ids}}, {"bal_panchayat_id": {"$in": group_ids}}],
-            "is_deleted": {"$ne": True},
-        }, {"_id": 1}):
-            requested.setdefault(g["_id"], True)
-    if requested:
-        girls = {g["_id"]: g async for g in db[c.GIRLS].find(
-            {"_id": {"$in": list(requested)}, "is_deleted": {"$ne": True}}, {"group_id": 1, "village_id": 1})}
-        missing = set(requested) - set(girls)
-        if missing:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown girl ids: {[str(m) for m in missing]}")
-        wrong_village = [str(gid) for gid in requested if girls[gid].get("village_id") != ev["village_id"]]
-        if wrong_village:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Attendance can only include girls from the event's village")
-        for gid, present in requested.items():
-            current[gid] = {"girl_id": gid, "group_id": girls[gid].get("group_id"), "present": present,
-                            "marked_at": now, "marked_by": user["_id"]}
-    sets: dict = {"attendance": list(current.values()), "updated_at": now}
+        for p in roster["people"]:
+            if group_ids & set(p["group_ids"]):
+                (requested if p["kind"] == "girl" else requested_kids).setdefault(p["id"], True)
+    # Someone already on the sheet (who may since have moved village or group) can still be updated.
+    saved = {str(k) for k in current}
+    unknown = [gid for gid in requested if ("girl", gid) not in people and gid not in saved]
+    if unknown:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "Attendance can only include girls from the event's village or its invited groups")
+    unknown = [mid for mid in requested_kids if ("child", mid) not in people and mid not in current_kids]
+    if unknown:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "Attendance can only include children of the event's Bal Panchayat groups")
+    for gid, present in requested.items():
+        if ("girl", gid) not in people:  # already on the sheet: keep what was recorded
+            current[oid(gid)] = {**current[oid(gid)], "present": present, "marked_at": now, "marked_by": user["_id"]}
+            continue
+        group_id = people[("girl", gid)].get("group_id")
+        current[oid(gid)] = {"girl_id": oid(gid), "group_id": oid(group_id) if group_id else None,
+                             "present": present, "marked_at": now, "marked_by": user["_id"]}
+    for mid, present in requested_kids.items():
+        p = people.get(("child", mid))
+        if not p:
+            current_kids[mid] = {**current_kids[mid], "present": present, "marked_at": now, "marked_by": user["_id"]}
+            continue
+        current_kids[mid] = {"member_id": mid, "group_id": oid(p["group_ids"][0]), "name": p.get("name"),
+                             "name_en": p.get("name_en"), "gender": p.get("gender"), "present": present,
+                             "marked_at": now, "marked_by": user["_id"]}
+    sets: dict = {"attendance": list(current.values()), "child_attendance": list(current_kids.values()), "updated_at": now}
     if body.other_participants:
         sets["other_participants"] = body.other_participants.model_dump()
     await db[c.EVENTS].update_one({"_id": ev["_id"]}, {"$set": sets})
     present_ids = [a["girl_id"] for a in current.values() if a["present"]]
     await touch_participation(db, present_ids, ev["start_at"])
-    await audit.log(db, user, "update", "event", ev["_id"], f"Attendance updated ({len(present_ids)} present)")
+    kids_present = sum(1 for a in current_kids.values() if a["present"])
+    await audit.log(db, user, "update", "event", ev["_id"],
+                    f"Attendance updated ({len(present_ids)} girls, {kids_present} Bal Panchayat children present)")
     return event_out(await db[c.EVENTS].find_one({"_id": ev["_id"]}), full=True)
 
 

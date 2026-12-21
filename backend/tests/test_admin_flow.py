@@ -508,6 +508,40 @@ def test_bal_panchayat_children(client, admin, mongo):
     assert ok(client.get(f"{API}/girls", headers=admin, params={"group_id": str(bp["_id"])}))["total"] == 1
 
 
+def test_event_attendance_includes_bal_panchayat_boys(client, admin, mongo):
+    """Attendance lists the Bal Panchayat boys and the invited groups' girls from other villages."""
+    from bson import ObjectId
+    bp = mongo.groups.find_one({"name": "स्वराज गट"})
+    other = mongo.girls.find_one({"village_id": {"$ne": bp["village_id"]}, "is_deleted": {"$ne": True}})
+    if other:  # a girl from another village who belongs to this Bal Panchayat
+        mongo.girls.update_one({"_id": other["_id"]}, {"$set": {"bal_panchayat_id": bp["_id"]}})
+    ev = ok(client.post(f"{API}/events", headers=admin, json={
+        "title": "Bal Panchayat meeting", "event_type": "bal_panchayat_meeting", "village_id": str(bp["village_id"]),
+        "event_date": str(TODAY - timedelta(days=1 if TODAY.day > 1 else 0)), "is_historical": True,
+        "group_ids": [str(bp["_id"])]}), 201)
+    roster = ok(client.get(f"{API}/events/{ev['id']}/roster", headers=admin))
+    assert any(g["id"] == str(bp["_id"]) and g["group_type"] == "bal_panchayat" for g in roster["groups"])
+    boy = next(p for p in roster["people"] if p["kind"] == "child" and p["name"] == "राहुल संजय पवार")
+    assert str(bp["_id"]) in boy["group_ids"]
+    girl = next(p for p in roster["people"] if p["id"] == S["girl"])
+    assert str(bp["_id"]) in girl["group_ids"]  # one row, filterable by her Bal Panchayat too
+    if other:
+        assert str(other["_id"]) in {p["id"] for p in roster["people"]}
+    mongo.groups.update_one({"_id": bp["_id"]}, {"$set": {"members.1.gender": "boy"}})
+    out = ok(client.put(f"{API}/events/{ev['id']}/attendance", headers=admin, json={
+        "entries": [{"girl_id": S["girl"]}] + ([{"girl_id": str(other["_id"])}] if other else []),
+        "child_entries": [{"member_id": boy["id"]}]}))
+    assert out["attendance_summary"]["boys_present"] == 1
+    assert out["attendance_summary"]["girls_present"] == (2 if other else 1)
+    assert client.put(f"{API}/events/{ev['id']}/attendance", headers=admin,
+                      json={"child_entries": [{"member_id": str(ObjectId())}]}).status_code == 422
+    marked = ok(client.put(f"{API}/events/{ev['id']}/attendance", headers=admin,
+                           json={"replace": True, "mark_groups_present": [str(bp["_id"])]}))
+    assert marked["attendance_summary"]["boys_present"] == 1
+    if other:
+        mongo.girls.update_one({"_id": other["_id"]}, {"$set": {"bal_panchayat_id": None}})
+
+
 def test_group_numbers_follow_village(client, admin):
     k = ok(client.post(f"{API}/groups", headers=admin, json={"name": "नवीन किशोरी गट", "village_id": S["v2"]}), 201)
     b = ok(client.post(f"{API}/groups", headers=admin, json={"name": "नवीन बाल पंचायत", "group_type": "bal_panchayat",

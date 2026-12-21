@@ -44,7 +44,7 @@ export function EventForm({ onSaved, onCancel }) {
         {!isFieldTeam && <Field label={t('Planned budget (₹)')}><Input type="number" min={0} value={f.planned_budget || ''} onChange={(e) => set('planned_budget', e.target.value)} /></Field>}
         <Field label={t('Objective')} className="sm:col-span-2"><Textarea value={f.objective || ''} onChange={(e) => set('objective', e.target.value)} /></Field>
       </div>
-      <Field label={t('Invited Kishori Groups')} group><GroupMultiSelect villageId={f.village_id} value={f.group_ids} onChange={(v) => set('group_ids', v)} /></Field>
+      <Field label={t('Invited groups (Kishori / Bal Panchayat)')} group><GroupMultiSelect villageId={f.village_id} value={f.group_ids} onChange={(v) => set('group_ids', v)} /></Field>
       <div className="flex flex-wrap gap-4">
         <Checkbox label={t("SMS reminder to invited girls' families the day before")} checked={f.notify_participants} onChange={(e) => set('notify_participants', e.target.checked)} />
         <Checkbox label={t('This is a past event (back-dated entry)')} checked={f.is_historical} onChange={(e) => set('is_historical', e.target.checked)} />

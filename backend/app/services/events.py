@@ -1,6 +1,9 @@
 import re
 from datetime import UTC, date, datetime, time, timedelta
 
+from bson import ObjectId
+from bson.errors import InvalidId
+
 from app.core.deps import field_workers
 from app.db import collections as c
 from app.services.app_settings import get_setting
@@ -91,16 +94,102 @@ def local_day_bounds(start: date, end: date) -> tuple[datetime, datetime]:
 
 def summarize_attendance(ev: dict) -> dict:
     att = ev.get("attendance") or []
-    present = sum(1 for a in att if a.get("present"))
+    kids = ev.get("child_attendance") or []
+    # Bal Panchayat children who are not registered girls: boys, and girls not (yet) registered.
+    kid_girls = sum(1 for a in kids if a.get("present") and a.get("gender") != "boy")
+    boys = sum(1 for a in kids if a.get("present") and a.get("gender") == "boy")
+    present = sum(1 for a in att if a.get("present")) + kid_girls
+    absent = sum(1 for a in att if not a.get("present")) + sum(1 for a in kids if not a.get("present"))
     others = sum((ev.get("other_participants") or {}).values())
     expected = ev.get("expected_participants") or 0
+    total = present + boys + others
     return {
         "girls_present": present,
-        "girls_absent": len(att) - present,
+        "boys_present": boys,
+        "girls_absent": absent,
         "other_participants": others,
-        "total_present": present + others,
+        "total_present": total,
         "expected": expected,
-        "attendance_vs_expected": round((present + others) / expected, 2) if expected else None,
+        "attendance_vs_expected": round(total / expected, 2) if expected else None,
+    }
+
+
+def oid_or_none(v) -> ObjectId | None:
+    if isinstance(v, ObjectId):
+        return v
+    try:
+        return ObjectId(str(v))
+    except (InvalidId, TypeError):
+        return None
+
+
+def member_id(m: dict) -> str | None:
+    """Stable id of a Bal Panchayat member (members live on the group document)."""
+    mid = m.get("_id") or m.get("id")
+    return str(mid) if mid else None
+
+
+async def roster_groups(db, ev: dict) -> list[dict]:
+    """Groups whose members belong on the event's attendance sheet: every invited group, plus the
+    Bal Panchayats based in or shared into the event's village (so their boys can be marked too)."""
+    invited = list(ev.get("group_ids") or [])
+    vid = ev["village_id"]
+    return await db[c.GROUPS].find({
+        "is_deleted": {"$ne": True},
+        "$or": [
+            {"_id": {"$in": invited}},
+            {"group_type": "bal_panchayat", "is_active": True,
+             "$or": [{"village_id": vid}, {"member_village_ids": vid}]},
+        ],
+    }, {"name": 1, "name_en": 1, "group_type": 1, "village_id": 1, "members": 1}).to_list()
+
+
+async def event_roster(db, ev: dict) -> dict:
+    """Everyone who can be marked at an event: the village's girls, every girl of an invited (or the
+    village's) Kishori / Bal Panchayat group even when she lives in another village, and the Bal
+    Panchayat children who are not registered girls, boys included."""
+    from app.services.beneficiaries import current_age
+
+    groups = await roster_groups(db, ev)
+    gids = [g["_id"] for g in groups]
+    linked_ids = [oid_or_none(m.get("girl_id")) for g in groups for m in g.get("members") or [] if m.get("girl_id")]
+    girls: dict[str, dict] = {}
+    async for g in db[c.GIRLS].find({
+        "is_deleted": {"$ne": True},
+        "$or": [{"village_id": ev["village_id"]}, {"group_id": {"$in": gids}}, {"bal_panchayat_id": {"$in": gids}},
+                {"_id": {"$in": [x for x in linked_ids if x]}}],
+    }, {"name": 1, "name_en": 1, "girl_code": 1, "dob": 1, "birth_year": 1, "age": 1,
+        "village_id": 1, "group_id": 1, "bal_panchayat_id": 1}):
+        girls[str(g["_id"])] = {
+            "id": str(g["_id"]), "kind": "girl", "gender": "girl",
+            "name": g.get("name"), "name_en": g.get("name_en"), "girl_code": g.get("girl_code"),
+            "age": current_age(g) or g.get("age"),
+            "village_id": str(g["village_id"]) if g.get("village_id") else None,
+            "group_id": str(g["group_id"]) if g.get("group_id") else None,
+            "group_ids": [str(x) for x in (g.get("group_id"), g.get("bal_panchayat_id")) if x],
+        }
+    children: list[dict] = []
+    for grp in groups:
+        if grp.get("group_type") != "bal_panchayat":
+            continue
+        for idx, m in enumerate(grp.get("members") or []):
+            linked = girls.get(str(m["girl_id"])) if m.get("girl_id") else None
+            if linked:  # a registered girl: one row, listed under this group too
+                if str(grp["_id"]) not in linked["group_ids"]:
+                    linked["group_ids"].append(str(grp["_id"]))
+                continue
+            mid = member_id(m) or f"{grp['_id']}-{idx}"  # same fallback as the children list
+            children.append({
+                "id": mid, "kind": "child", "gender": m.get("gender") or "boy",
+                "name": m.get("name"), "name_en": m.get("name_en"), "age": m.get("age"),
+                "standard": m.get("standard"), "group_ids": [str(grp["_id"])],
+            })
+    people = sorted([*girls.values(), *children], key=lambda p: ((p.get("name") or "").strip(), p["id"]))
+    return {
+        "groups": [{"id": str(g["_id"]), "name": g.get("name"), "name_en": g.get("name_en"),
+                    "group_type": g.get("group_type"), "invited": g["_id"] in (ev.get("group_ids") or [])}
+                   for g in groups],
+        "people": people,
     }
 
 
@@ -114,8 +203,9 @@ async def remind_participants(db, ev: dict, actor: dict | None = None) -> dict:
         place=ev.get("location_name") or (village or {}).get("name_mr") or (village or {}).get("name") or "")
     counts = {"sent": 0, "logged": 0, "failed": 0, "skipped": 0, "duplicate": 0, "no_phone": 0}
     seen = set()
-    async for g in db[c.GIRLS].find({"group_id": {"$in": ev.get("group_ids", [])}, "is_deleted": {"$ne": True},
-                                     "enrollment.status": "active"},
+    invited = ev.get("group_ids", [])
+    async for g in db[c.GIRLS].find({"$or": [{"group_id": {"$in": invited}}, {"bal_panchayat_id": {"$in": invited}}],
+                                     "is_deleted": {"$ne": True}, "enrollment.status": "active"},
                                     {"girl_code": 1, "name": 1, "phone": 1, "household.phone": 1}):
         phone = normalize_phone(g.get("phone")) or normalize_phone((g.get("household") or {}).get("phone"))
         if not phone:

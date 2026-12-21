@@ -370,6 +370,7 @@ def event_report(ev: dict, fmt: str) -> tuple[bytes, str, str]:
         {"label": "Objective", "value": ev.get("objective")},
         {"label": "Expected participants", "value": att.get("expected")},
         {"label": "Girls present", "value": att.get("girls_present")},
+        {"label": "Boys present", "value": att.get("boys_present")},
         {"label": "Other participants", "value": att.get("other_participants")},
         {"label": "Total expenditure (₹)", "value": (ev.get("expenditure") or {}).get("total")},
         {"label": "Photos / media", "value": len(ev.get("media") or [])},
@@ -379,9 +380,10 @@ def event_report(ev: dict, fmt: str) -> tuple[bytes, str, str]:
          "rows": [{"k": label, "v": report_part.get(key)} for key, label in (
              ("activities_conducted", "Activities conducted"), ("outcomes", "Outcomes"),
              ("observations", "Observations"), ("issues", "Issues"), ("follow_up_actions", "Follow-up actions"))]},
-        {"title": "Attendance", "columns": [{"key": "name", "label": "Girl name"},
+        {"title": "Attendance", "columns": [{"key": "name", "label": "Name"}, {"key": "gender", "label": "Gender"},
                                             {"key": "present", "label": "Present"}],
-         "rows": ev.get("attendance") or []},
+         "rows": [{**a, "gender": "girl"} for a in ev.get("attendance") or []]
+                 + [{**a, "gender": a.get("gender") or "boy"} for a in ev.get("child_attendance") or []]},
         {"title": "Pre-event checklist", "columns": [{"key": "item", "label": "Item"}, {"key": "done", "label": "Done"},
                                                      {"key": "notes", "label": "Notes"}],
          "rows": ev.get("pre_checklist") or []},

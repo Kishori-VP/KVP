@@ -67,41 +67,78 @@ function Checklist({ ev, which, onSaved }) {
   )
 }
 
+const OTHER_LABELS = { boys: 'Other boys (not in a Bal Panchayat list)' }
+
 function Attendance({ ev, onSaved }) {
-  const { data } = useFetch('/girls', { village_id: ev.village_id, page_size: 500, sort: 'name' })
-  const [present, setPresent] = useState(() => Object.fromEntries((ev.attendance || []).map((a) => [a.girl_id, a.present])))
+  // Roster: the village's girls, all members of the invited groups (girls from other villages too)
+  // and Bal Panchayat children who are not registered girls, boys included.
+  const { data } = useFetch(`/events/${ev.id}/roster`)
+  const [present, setPresent] = useState(() => Object.fromEntries([
+    ...(ev.attendance || []).map((a) => [`girl:${a.girl_id}`, a.present]),
+    ...(ev.child_attendance || []).map((a) => [`child:${a.member_id}`, a.present]),
+  ]))
   const [others, setOthers] = useState({ boys: 0, parents: 0, community_members: 0, officials: 0, others: 0, ...(ev.other_participants || {}) })
   const [groupFilter, setGroupFilter] = useState('')
+  const [genderFilter, setGenderFilter] = useState('')
   const { busy, error, run } = useAction()
   const started = new Date(ev.start_at) <= new Date()
-  const girls = (data?.items || []).filter((g) => !groupFilter || g.group_id === groupFilter)
+  const groups = data?.groups || []
+  const people = (data?.people || []).map((p) => ({ ...p, key: `${p.kind}:${p.id}` }))
+  const rows = people
+    .filter((p) => !groupFilter || p.group_ids.includes(groupFilter))
+    .filter((p) => !genderFilter || (genderFilter === 'boy' ? p.gender === 'boy' : p.gender !== 'boy'))
+  const groupName = Object.fromEntries(groups.map((g) => [g.id, localName(g)]))
+  const marked = people.filter((p) => present[p.key])
+  const boysPresent = marked.filter((p) => p.gender === 'boy').length
+  const girlsPresent = marked.length - boysPresent
   const save = () => run(async () => {
-    const entries = Object.entries(present).map(([girl_id, p]) => ({ girl_id, present: p }))
-    onSaved((await api.put(`/events/${ev.id}/attendance`, { entries, other_participants: Object.fromEntries(Object.entries(others).map(([k, v]) => [k, Number(v) || 0])) })).data)
+    const entries = []
+    const childEntries = []
+    for (const [key, p] of Object.entries(present)) {
+      const [kind, id] = key.split(':')
+      if (kind === 'girl') entries.push({ girl_id: id, present: p })
+      else childEntries.push({ member_id: id, present: p })
+    }
+    onSaved((await api.put(`/events/${ev.id}/attendance`, {
+      entries, child_entries: childEntries,
+      other_participants: Object.fromEntries(Object.entries(others).map(([k, v]) => [k, Number(v) || 0])),
+    })).data)
   }).catch(() => {})
   const markGroups = () => run(async () => onSaved((await api.put(`/events/${ev.id}/attendance`, { mark_groups_present: ev.group_ids })).data)).catch(() => {})
+  const setAll = (value) => setPresent({ ...present, ...Object.fromEntries(rows.map((p) => [p.key, value])) })
   if (!started) return <Card title={t('Attendance')}><p className="text-sm text-gray-500">{t('Attendance opens once the event has started.')}</p></Card>
   return (
-    <Card title={t('Attendance · {n} girls present', { n: Object.values(present).filter(Boolean).length })} actions={<>
+    <Card title={t('Attendance · {g} girls, {b} boys present', { g: girlsPresent, b: boysPresent })} actions={<>
       {ev.group_ids?.length > 0 && <Button size="sm" variant="secondary" busy={busy} onClick={markGroups}>{t('Mark invited groups present')}</Button>}
       <Button size="sm" busy={busy} onClick={save} disabled={ev.status === 'cancelled'}>{t('Save attendance')}</Button>
     </>}>
       <ErrorBox message={error} />
       <div className="mb-3 grid gap-2 sm:grid-cols-5">
         {Object.keys(others).map((k) => (
-          <Field key={k} label={humanize(k)}><Input type="number" min={0} value={others[k]} onChange={(e) => setOthers({ ...others, [k]: e.target.value })} /></Field>
+          <Field key={k} label={t(OTHER_LABELS[k] || humanize(k))}><Input type="number" min={0} value={others[k]} onChange={(e) => setOthers({ ...others, [k]: e.target.value })} /></Field>
         ))}
       </div>
-      {ev.groups?.length > 0 && (
-        <div className="mb-2 max-w-xs"><Select options={ev.groups.map((g) => ({ value: g.id, label: localName(g) }))} placeholder={t('All girls in village')} value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} /></div>
-      )}
+      <div className="mb-2 flex flex-wrap items-end gap-2">
+        {groups.length > 0 && (
+          <div className="w-full max-w-xs"><Select
+            options={groups.map((g) => ({ value: g.id, label: `${localName(g)}${g.group_type === 'bal_panchayat' ? ' (BP)' : ''}${g.invited ? '' : ` · ${t('not invited')}`}` }))}
+            placeholder={t('Everyone (village + invited groups)')} value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} /></div>
+        )}
+        <div className="w-40"><Select options={[{ value: 'girl', label: t('Girls') }, { value: 'boy', label: t('Boys') }]} placeholder={t('Girls and boys')} value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)} /></div>
+        {rows.length > 0 && <>
+          <Button size="sm" variant="secondary" onClick={() => setAll(true)}>{t('Mark all shown present')}</Button>
+          <Button size="sm" variant="secondary" onClick={() => setAll(false)}>{t('Clear shown')}</Button>
+        </>}
+      </div>
       {!data ? <Spinner /> : (
         <div className="max-h-96 overflow-y-auto">
-          <Table columns={[
-            { key: 'present', label: t('Present'), render: (g) => <input type="checkbox" className="h-4 w-4" checked={Boolean(present[g.id])} onChange={(e) => setPresent({ ...present, [g.id]: e.target.checked })} /> },
-            { key: 'name', label: t('Girl name'), render: (g) => localName(g) || '—' },
-            { key: 'current_age', label: t('Age') },
-          ]} rows={girls} empty={t('No girls registered in this village.')} />
+          <Table rowKey={(p) => p.key} columns={[
+            { key: 'present', label: t('Present'), render: (p) => <input type="checkbox" className="h-4 w-4" checked={Boolean(present[p.key])} onChange={(e) => setPresent({ ...present, [p.key]: e.target.checked })} /> },
+            { key: 'name', label: t('Name'), render: (p) => <>{localName(p) || '—'}{p.kind === 'child' && p.gender !== 'boy' && <span className="ml-1 text-xs text-gray-400">{t('(not registered)')}</span>}</> },
+            { key: 'gender', label: t('Gender'), render: (p) => <Badge tone={p.gender === 'boy' ? 'blue' : 'brand'}>{p.gender === 'boy' ? t('Boy') : t('Girl')}</Badge> },
+            { key: 'age', label: t('Age'), render: (p) => p.age ?? '—' },
+            { key: 'groups', label: t('Group'), render: (p) => p.group_ids.map((id) => groupName[id]).filter(Boolean).join(', ') || '—' },
+          ]} rows={rows} empty={t('No girls or children found for this event.')} />
         </div>
       )}
     </Card>
@@ -317,7 +354,7 @@ export default function EventDetail() {
           <Card title={t('Event')}>
             <DefinitionList items={[
               ['Location', ev.location_name], ['Responsible volunteer', ev.responsible_volunteer?.name], ['Invited groups', ev.groups?.map((g) => g.name).join(', ')],
-              ['Expected participants', ev.expected_participants], ['Girls present', att.girls_present], ['Other participants', att.other_participants],
+              ['Expected participants', ev.expected_participants], ['Girls present', att.girls_present], ['Boys present', att.boys_present || 0], ['Other participants', att.other_participants],
               ...(!isFieldTeam ? [['Planned budget', ev.planned_budget ? `₹${ev.planned_budget}` : '—'], ['Spent', `₹${ev.expenditure?.total || 0}`]] : []),
             ]} />
             {ev.objective && <p className="mt-3 text-sm text-gray-700"><b>{t('Objective:')}</b> {ev.objective}</p>}
