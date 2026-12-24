@@ -26,18 +26,18 @@ import { t } from '../lib/i18n'
 
 const CALL_STATUSES = [
   { value: 'completed', label: 'Completed (पूर्ण)' },
-  { value: 'planned', label: 'Planned (नियोजित)' },
+  { value: 'planned', label: 'Planned (ठरलेला)' },
   { value: 'unanswered', label: 'Unanswered / Not picked (उचलला नाही)' },
-  { value: 'busy', label: 'Busy (व्यस्त)' },
+  { value: 'busy', label: 'Busy (बिझी)' },
   { value: 'wrong_number', label: 'Wrong number (चुकीचा नंबर)' },
 ]
 
 const CALL_PURPOSES = [
   { value: 'routine', label: 'Routine check-in (नियमित चौकशी)' },
-  { value: 'follow_up', label: 'Follow-up (पुढील पाठपुरावा)' },
-  { value: 'case_follow_up', label: 'Case follow-up (केस पाठपुरावा)' },
+  { value: 'follow_up', label: 'Follow-up (फॉलो-अप)' },
+  { value: 'case_follow_up', label: 'Case follow-up (केस फॉलो-अप)' },
   { value: 'enrolment', label: 'Enrolment / Mobilisation (नोंदणी / प्रवेश)' },
-  { value: 'counseling', label: 'Counseling & Guidance (समुपदेशन व मार्गदर्शन)' },
+  { value: 'counseling', label: 'Counseling & Guidance (कौन्सेलिंग व मार्गदर्शन)' },
   { value: 'health', label: 'Health & Nutrition (आरोग्य व पोषण)' },
   { value: 'other', label: 'Other (इतर)' },
 ]
@@ -336,7 +336,7 @@ export default function CallModal({ externalGirl, onClose, onSaved }) {
         )}
 
         {/* Risk Indicators (same as house visit) */}
-        <Field label={t('Risk indicators (धोका निर्देशक)')}>
+        <Field label={t('Risk indicators (धोक्याची चिन्हे)')}>
           <div className="flex flex-wrap gap-3">
             {RISK_KEYS.map(([key, label]) => (
               <Checkbox
@@ -351,7 +351,7 @@ export default function CallModal({ externalGirl, onClose, onSaved }) {
 
         {/* Observations: Speech to Text (NO PLACEHOLDER as requested) */}
         <VoiceTextarea
-          label={t('Observations during call (कॉल दरम्यान नोंदवलेली निरीक्षणे)')}
+          label={t('Observations during call (कॉलमध्ये काय समजले)')}
           value={form.observations}
           onChange={(val) => setForm({ ...form, observations: val })}
         />

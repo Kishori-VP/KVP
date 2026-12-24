@@ -16,7 +16,7 @@ export function EventForm({ onSaved, onCancel }) {
   const isFieldTeam = isFieldWorker(user)
   const isVolunteer = user?.role === 'volunteer'
   const myVillageIds = user?.village_ids || (user?.village_id ? [user.village_id] : [])
-  const [f, setF] = useState({ village_id: isVolunteer && myVillageIds.length === 1 ? myVillageIds[0] : undefined, event_date: todayISO(), start_time: '10:00', group_ids: [], expected_participants: 0, is_historical: false, notify_participants: false })
+  const [f, setF] = useState({ village_id: isVolunteer && myVillageIds.length === 1 ? myVillageIds[0] : undefined, event_date: todayISO(), start_time: '10:00', group_ids: [], expected_participants: 0, is_historical: false })
   const { busy, error, run } = useAction()
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
   const submit = () => run(async () => {
@@ -46,7 +46,6 @@ export function EventForm({ onSaved, onCancel }) {
       </div>
       <Field label={t('Invited groups (Kishori / Bal Panchayat)')} group><GroupMultiSelect villageId={f.village_id} value={f.group_ids} onChange={(v) => set('group_ids', v)} /></Field>
       <div className="flex flex-wrap gap-4">
-        <Checkbox label={t("SMS reminder to invited girls' families the day before")} checked={f.notify_participants} onChange={(e) => set('notify_participants', e.target.checked)} />
         <Checkbox label={t('This is a past event (back-dated entry)')} checked={f.is_historical} onChange={(e) => set('is_historical', e.target.checked)} />
       </div>
       <div className="flex justify-end gap-2">

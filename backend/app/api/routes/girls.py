@@ -24,6 +24,7 @@ from app.services.beneficiaries import (
     refresh_health_summary,
 )
 from app.services.counters import next_girl_code
+from app.services.events import event_gat_names
 from app.services.lookups import ensure_code
 from app.services.validation import validate_entity
 from app.utils.dates import six_months_after, six_months_ago, to_date, to_dt, today_local, utcnow
@@ -334,26 +335,56 @@ async def _participation_counts(db, girl_id) -> dict:
 
 @router.get("/{girl_id}/participation")
 async def participation_history(girl_id: str, db: Db, user: Annotated[dict, Depends(require_permission("girls", "read"))]):
-    """Chronological history across events, meetings and home visits."""
+    """Everything one girl took part in, newest first: events, camps, home visits and health checks."""
     girl = await get_or_404(db[c.GIRLS], girl_id, "Girl", village_scope(user))
     gid = girl["_id"]
     items = []
-    async for ev in db[c.EVENTS].find({"attendance.girl_id": gid, "is_deleted": {"$ne": True}, **village_scope(user)}, {"title": 1, "event_type": 1, "start_at": 1,
-                                                                   "status": 1, "attendance.$": 1}):
+    types = {d["code"]: d async for d in db[c.LOOKUPS].find({"type": "event_type"})}
+    events = []
+    async for ev in db[c.EVENTS].find({"attendance.girl_id": gid, "is_deleted": {"$ne": True}, **village_scope(user)}, {"title": 1, "event_type": 1, "start_at": 1, "group_ids": 1, "village_id": 1,
+                                                                   "responsible_volunteer_id": 1, "status": 1, "attendance.$": 1}):
         att = ev.get("attendance", [{}])[0]
+        events.append(ev)
+        kind = types.get(ev["event_type"]) or {}
         items.append({"type": "event", "date": ev["start_at"], "id": ev["_id"], "title": ev["title"],
-                      "event_type": ev["event_type"], "present": att.get("present"), "event_status": ev["status"]})
-    async for hv in db[c.HOME_VISITS].find({"girl_ids": gid, **village_scope(user)}, {"visit_date": 1, "purpose": 1, "status": 1,
+                      "event_type": ev["event_type"], "present": att.get("present"), "event_status": ev["status"],
+                      "event_type_label": kind.get("label"), "event_type_label_mr": kind.get("label_mr"),
+                      "is_camp": bool((kind.get("attributes") or {}).get("health")),
+                      "village_id": ev.get("village_id"), "volunteer_id": ev.get("responsible_volunteer_id")})
+    async for hv in db[c.HOME_VISITS].find({"girl_ids": gid, **village_scope(user)}, {"visit_date": 1, "purpose": 1, "status": 1, "village_id": 1,
                                                               "volunteer_id": 1, "observations": 1}):
         items.append({"type": "home_visit", "date": hv["visit_date"], "id": hv["_id"], "purpose": hv["purpose"],
-                      "visit_status": hv["status"], "observations": hv.get("observations")})
-    async for rp in db[c.ACTIVITY_REPORTS].find({"home_visit_girl_ids": gid, **village_scope(user)}, {"report_date": 1, "volunteer_id": 1}):
-        items.append({"type": "home_visit_report", "date": rp["report_date"], "id": rp["_id"]})
+                      "visit_status": hv["status"], "observations": hv.get("observations"),
+                      "village_id": hv.get("village_id"), "volunteer_id": hv.get("volunteer_id")})
+    visit_days = {i["date"].date() for i in items if i["type"] == "home_visit"}
+    async for rp in db[c.ACTIVITY_REPORTS].find({"home_visit_girl_ids": gid, **village_scope(user)}, {"report_date": 1, "village_id": 1, "volunteer_id": 1}):
+        if rp["report_date"].date() in visit_days:
+            continue  # the visit already has its own record that day
+        items.append({"type": "home_visit_report", "date": rp["report_date"], "id": rp["_id"],
+                      "village_id": rp.get("village_id"), "volunteer_id": rp.get("volunteer_id")})
     async for hr in db[c.HEALTH_RECORDS].find({"girl_id": gid, **village_scope(user)}, {"recorded_on": 1, "source": 1, "hb_level": 1}):
         items.append({"type": "health_check", "date": hr["recorded_on"], "id": hr["_id"], "source": hr["source"],
                       "hb_level": hr.get("hb_level")})
     items.sort(key=lambda x: x["date"], reverse=True)
-    return {"girl_code": girl["girl_code"], "items": serialize(items)}
+    gats = await event_gat_names(db, events)
+    villages = {v["_id"]: v async for v in db[c.VILLAGES].find(
+        {"_id": {"$in": [i["village_id"] for i in items if i.get("village_id")]}}, {"name": 1, "name_mr": 1})}
+    people = {u["_id"]: u["name"] async for u in db[c.USERS].find(
+        {"_id": {"$in": [i["volunteer_id"] for i in items if i.get("volunteer_id")]}}, {"name": 1})}
+    for i in items:
+        v = villages.get(i.pop("village_id", None)) or {}
+        i.update(village_name=v.get("name"), village_name_mr=v.get("name_mr"),
+                 volunteer_name=people.get(i.pop("volunteer_id", None)))
+        if i["type"] == "event":
+            i["gat_names"] = gats.get(i["id"])
+    counts = {
+        "events": sum(1 for i in items if i["type"] == "event" and i["present"] and not i["is_camp"]),
+        "camps": sum(1 for i in items if i["type"] == "event" and i["present"] and i["is_camp"]),
+        "home_visits": sum(1 for i in items if i["type"] == "home_visit_report"
+                           or (i["type"] == "home_visit" and i["visit_status"] == "completed")),
+        "health_checks": sum(1 for i in items if i["type"] == "health_check"),
+    }
+    return {"girl_code": girl["girl_code"], "items": serialize(items), "counts": counts}
 
 
 @router.patch("/{girl_id}")

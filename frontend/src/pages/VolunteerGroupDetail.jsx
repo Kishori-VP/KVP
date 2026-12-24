@@ -84,7 +84,7 @@ export default function VolunteerGroupDetail() {
           {isBalPanchayat && (
             <Card
               title={t('Bal Panchayat members')}
-              action={isSuperAdmin && (
+              actions={isSuperAdmin && (
                 <Button size="sm" icon={Plus} onClick={() => setChildModal({ group_id: id, village_id: data.village_id })}>
                   {t('Add member')}
                 </Button>

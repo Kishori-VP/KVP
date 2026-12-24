@@ -98,7 +98,7 @@ async def report_types(_: Stakeholder):
 
 @router.get("/schedules")
 async def list_schedules(db: Db, _: Stakeholder):
-    return serialize(await db[c.REPORT_SCHEDULES].find().sort("name", 1).to_list())
+    return serialize(await db[c.REPORT_SCHEDULES].find({"is_deleted": {"$ne": True}}).sort("name", 1).to_list())
 
 
 @router.post("/schedules", status_code=status.HTTP_201_CREATED)
@@ -143,6 +143,7 @@ async def update_schedule(schedule_id: str, body: ScheduleUpdate, db: Db, actor:
         await validate_recipients(db, user_ids, updates.get("recipient_emails", sch["recipient_emails"]))
         if "recipient_user_ids" in updates:
             updates["recipient_user_ids"] = user_ids
+        updates["all_super_admins"] = False  # the chosen list replaces "all Super Admins"
     if "frequency" in updates or "run_time" in updates:
         updates["next_run_at"] = next_run_after(updates.get("frequency", sch["frequency"]), today_local(),
                                                 updates.get("run_time", sch.get("run_time", "07:00")))
@@ -157,7 +158,11 @@ async def delete_schedule(schedule_id: str, db: Db, actor: Stakeholder):
     from app.core.deps import check_can_delete
     check_can_delete(actor)
     sch = await get_or_404(db[c.REPORT_SCHEDULES], schedule_id, "Schedule")
-    await db[c.REPORT_SCHEDULES].delete_one({"_id": sch["_id"]})
+    if sch.get("system_key"):  # keep the built-in one's record, or it would be added again at the next start
+        await db[c.REPORT_SCHEDULES].update_one({"_id": sch["_id"]}, {"$set": {
+            "is_deleted": True, "is_active": False, "updated_at": utcnow()}})
+    else:
+        await db[c.REPORT_SCHEDULES].delete_one({"_id": sch["_id"]})
     await audit.log(db, actor, "config_change", "report_schedule", sch["_id"], f"Deleted report schedule '{sch['name']}'")
 
 
@@ -217,6 +222,8 @@ async def get_report(
     report = await build_report(db, report_type, period, reference_date, start_date, end_date,
                                 oid(taluka_id) if taluka_id else None, oid(village_id) if village_id else None)
     if chosen is None:
+        if "tree" in report:  # the page shows the tree; its flat copy would double the size of the answer
+            report["sections"] = [s for s in report["sections"] if not s.get("in_tree")]
         return serialize(report)
     await audit.log(db, actor, "export", "report", report_type, f"Exported {report_type} ({', '.join(chosen)})",
                     meta={"period": report["period"]["label"]})

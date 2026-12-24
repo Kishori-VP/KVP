@@ -28,6 +28,7 @@ from app.services.events import (
     DEFAULT_PRE_CHECKLIST,
     MEETING_EVENT_TYPES,
     display_status,
+    event_gat_names,
     event_window,
     groups_pending,
     local_day_bounds,
@@ -35,7 +36,6 @@ from app.services.events import (
     month_bounds_utc,
     monthly_planner_rows,
     ongoing_cutoff,
-    remind_participants,
     status_query,
     event_roster,
     summarize_attendance,
@@ -143,7 +143,6 @@ async def create_event(body: EventCreate, db: Db, actor: CurrentUser):
         "report": None,
         "expenditure": {"items": [], "total": 0, "resources_used": []},
         "planned_budget": body.planned_budget,
-        "notify_participants": body.notify_participants,
         "media_ids": [],
         "reschedule_history": [],
         "cancel_reason": None,
@@ -399,6 +398,7 @@ async def get_event(event_id: str, db: Db, user: Annotated[dict, Depends(require
         a["name_en"] = g.get("name_en") if g else None
     out["village"] = serialize(await db[c.VILLAGES].find_one({"_id": ev["village_id"]}, {"name": 1, "name_mr": 1}))
     out["groups"] = serialize(await db[c.GROUPS].find({"_id": {"$in": ev.get("group_ids", [])}}, {"name": 1, "name_en": 1, "group_type": 1}).to_list())
+    out["gat_names"] = (await event_gat_names(db, [ev])).get(ev["_id"])
     if ev.get("responsible_volunteer_id"):
         out["responsible_volunteer"] = serialize(
             await db[c.USERS].find_one({"_id": ev["responsible_volunteer_id"]}, {"name": 1, "phone": 1}))
@@ -443,8 +443,7 @@ async def update_event(event_id: str, body: EventUpdate, db: Db, actor: Stakehol
     await db[c.EVENTS].update_one({"_id": before["_id"]}, op)
     after = await db[c.EVENTS].find_one({"_id": before["_id"]})
     changes = diff(before, after, ["title", "event_type", "objective", "location_name", "start_at", "end_at",
-                                   "responsible_volunteer_id", "expected_participants", "group_ids", "planned_budget",
-                                   "notify_participants"])
+                                   "responsible_volunteer_id", "expected_participants", "group_ids", "planned_budget"])
     if push and after.get("responsible_volunteer_id"):
         await notifications.notify(db, after["responsible_volunteer_id"], "event_rescheduled",
                                    f"Event rescheduled: {after['title']}", body.reschedule_reason or "",
@@ -653,19 +652,6 @@ async def upload_event_media(
         await db[c.EVENTS].update_one({"_id": ev["_id"]}, {"$addToSet": {"media_ids": doc["_id"]}})
         await audit.log(db, user, "create", "media", doc["_id"], f"Uploaded media to event '{ev['title']}'")
     return {**serialize(doc), "duplicate": not created}
-
-
-@router.post("/{event_id}/notify-participants")
-async def notify_participants(event_id: str, db: Db, actor: Stakeholder):
-    """Send the SMS reminder to invited girls' families now (each phone number only once per event)."""
-    ev = await _load(db, event_id, actor)
-    if ev["status"] != "scheduled" or ev["end_at"] < utcnow():
-        raise HTTPException(status.HTTP_409_CONFLICT, "Reminders can only be sent for upcoming events")
-    if not ev.get("group_ids"):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The event has no invited groups")
-    counts = await remind_participants(db, ev, actor)
-    await audit.log(db, actor, "create", "message", ev["_id"], f"Participant reminders for '{ev['title']}'", meta=counts)
-    return counts
 
 
 @router.post("/{event_id}/approval")

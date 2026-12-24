@@ -1,7 +1,7 @@
 import { getCoords, prepareUpload } from '../lib/upload'
 import { confirmDelete } from '../components/ConfirmDelete'
 import { MediaGrid } from '../components/MediaGallery'
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Download, Send, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Download, Trash2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Badge, Button, Card, Checkbox, DefinitionList, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, StatusBadge, Table, Textarea, cx } from '../components/ui'
@@ -292,7 +292,6 @@ export default function EventDetail() {
   const [reason, setReason] = useState('')
   const [approval, setApproval] = useState(null)
   const { busy, error: actErr, run } = useAction()
-  const [smsResult, setSmsResult] = useState(null)
   const stepperRef = useRef(null)
   if (error) return <ErrorBox message={error} />
   if (!ev) return <Spinner />
@@ -313,7 +312,6 @@ export default function EventDetail() {
     media: (ev.media || []).length > 0,
   }
   const doCancel = () => run(async () => { await api.post(`/events/${id}/cancel`, { reason }); setCancel(false); reload() }).catch(() => {})
-  const notify = () => run(async () => setSmsResult((await api.post(`/events/${id}/notify-participants`)).data)).catch(() => {})
   const decide = (decision) => run(async () => { await api.post(`/events/${id}/approval`, { decision, remarks: approval || null }); setApproval(null); reload() }).catch(() => {})
 
   const deleteEvent = async () => {
@@ -337,7 +335,6 @@ export default function EventDetail() {
           {!isVolunteer && <>
             <Button variant="secondary" size="sm" icon={Download} onClick={() => download(`/events/${id}/export`, { format: 'pdf' })}>{t('PDF')}</Button>
             <Button variant="secondary" size="sm" icon={Download} onClick={() => download(`/events/${id}/export`, { format: 'xlsx' })}>{t('Excel')}</Button>
-            {ev.display_status === 'upcoming' || ev.display_status === 'today' ? <Button variant="secondary" size="sm" icon={Send} busy={busy} onClick={notify}>{t('SMS participants')}</Button> : null}
             {isSuperAdmin && ev.status === 'scheduled' && <Button variant="danger" size="sm" onClick={() => setCancel(true)}>{t('Cancel event')}</Button>}
             {!isReadOnly && ev.report && ev.approval?.status === 'pending' && <Button size="sm" onClick={() => setApproval('')}>{t('Review report')}</Button>}
             {isSuperAdmin && <Button variant="danger" size="sm" icon={Trash2} onClick={deleteEvent}>{t('Delete event')}</Button>}
@@ -345,15 +342,14 @@ export default function EventDetail() {
         </>}
       />
       <ErrorBox message={actErr} />
-      {smsResult && <div className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900">SMS: {Object.entries(smsResult).filter(([, n]) => n).map(([k, n]) => `${n} ${humanize(k).toLowerCase()}`).join(' · ') || t('no recipients')}</div>}
-      <div className="flex flex-wrap gap-2"><StatusBadge value={ev.display_status} />{ev.is_historical && <Badge>{t('Back-dated')}</Badge>}{ev.notify_participants && <Badge tone="blue">{t('SMS reminders on')}</Badge>}</div>
+      <div className="flex flex-wrap gap-2"><StatusBadge value={ev.display_status} />{ev.is_historical && <Badge>{t('Back-dated')}</Badge>}</div>
       <div ref={stepperRef} className="scroll-mt-4"><StageStepper stages={stages} value={tab} onChange={setTab} done={stageDone} /></div>
       {tab === 'overview' && (
         <div className="grid gap-4 lg:grid-cols-2">
           {ev.track_groups && <GroupsDone ev={ev} onSaved={onSaved} readOnly={isReadOnly} />}
           <Card title={t('Event')}>
             <DefinitionList items={[
-              ['Location', ev.location_name], ['Responsible volunteer', ev.responsible_volunteer?.name], ['Invited groups', ev.groups?.map((g) => g.name).join(', ')],
+              ['Location', ev.location_name], ['Responsible volunteer', ev.responsible_volunteer?.name], ['Gat', ev.gat_names],
               ['Expected participants', ev.expected_participants], ['Girls present', att.girls_present], ['Boys present', att.boys_present || 0], ['Other participants', att.other_participants],
               ...(!isFieldTeam ? [['Planned budget', ev.planned_budget ? `₹${ev.planned_budget}` : '—'], ['Spent', `₹${ev.expenditure?.total || 0}`]] : []),
             ]} />

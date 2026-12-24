@@ -1,4 +1,4 @@
-"""Report templates, SMS participant reminders, push subscriptions, sync status, village locations."""
+"""Report templates, no event SMS, push subscriptions, sync status, village locations."""
 
 import io
 import zipfile
@@ -93,36 +93,18 @@ def test_report_templates(client, admin):
     assert ok(client.get(f"{API}/reports/templates", headers=admin)) == []
 
 
-def test_participant_sms(client, admin):
+def test_events_send_no_sms(client, admin):
+    """Event SMS invitations are gone; only the test SMS remains."""
     ev = ok(client.post(f"{API}/events", headers=admin, json={
         "title": "आरोग्य शिबिर", "event_type": "health_camp", "village_id": X["village"],
         "event_date": str(TODAY + timedelta(days=1)), "group_ids": [X["group"]], "notify_participants": True}), 201)
-    assert ev["notify_participants"] is True
-    # no provider configured -> recorded as skipped, never silently lost
-    res = ok(client.post(f"{API}/events/{ev['id']}/notify-participants", headers=admin))
-    assert res["skipped"] == 1 and res["no_phone"] == 1
-    out = ok(client.get(f"{API}/messages", headers=admin))
-    assert out["items"][0]["error"] == "No active SMS provider configured"
-
+    assert "notify_participants" not in ev
+    assert client.post(f"{API}/events/{ev['id']}/notify-participants", headers=admin).status_code == 404
     ok(client.put(f"{API}/config/providers", headers=admin, json={
         "provider_type": "sms", "provider_name": "console", "is_active": True, "is_default": True}))
-    ev2 = ok(client.post(f"{API}/events", headers=admin, json={
-        "title": "Kishori meeting", "event_type": "kishori_meeting", "village_id": X["village"],
-        "event_date": str(TODAY + timedelta(days=1)), "start_time": "11:00", "group_ids": [X["group"]],
-        "notify_participants": True, "location_name": "ZP School"}), 201)
-    res = ok(client.post(f"{API}/events/{ev2['id']}/notify-participants", headers=admin))
-    assert res["logged"] == 1  # two sisters share one phone -> one message
-    again = ok(client.post(f"{API}/events/{ev2['id']}/notify-participants", headers=admin))
-    assert again["duplicate"] == 1 and again["logged"] == 0
-    msg = ok(client.get(f"{API}/messages", headers=admin, params={"status": "logged"}))["items"][0]
-    assert msg["to"] == "9811111111" and "ZP School" in msg["body"] and "11:00" in msg["body"]
-    # scheduler sends tomorrow's reminders, but never twice
-    checks = ok(client.post(f"{API}/notifications/run-checks", headers=admin))
-    assert checks["volunteer_reminders"] >= 0
-    assert ok(client.get(f"{API}/messages", headers=admin, params={"status": "logged"}))["total"] == 1 + 1  # ev + ev2
-    bad_tpl = client.put(f"{API}/config/settings/messaging", headers=admin, json={
-        "participant_reminders_enabled": True, "participant_reminder_template": "Hello {name}, see you"})
-    assert bad_tpl.status_code == 422
+    ok(client.post(f"{API}/notifications/run-checks", headers=admin))
+    assert ok(client.get(f"{API}/messages", headers=admin))["total"] == 0
+    assert "messaging" not in ok(client.get(f"{API}/config/settings", headers=admin))
     sms = ok(client.post(f"{API}/messages/test-sms", headers=admin, json={"to": "9822222222", "body": "Test"}))
     assert sms["status"] == "logged"
 

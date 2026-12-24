@@ -36,6 +36,11 @@ export function getLang() {
  */
 const SINGULAR = {
   '{n} girls': { en: '{n} girl', mr: '{n} मुलगी' },
+  '{n} boys': { en: '{n} boy', mr: '{n} मुलगा' },
+  '{n} gats': { en: '{n} gat', mr: '{n} गट' },
+  '{n} activities and visits': { en: '{n} activity or visit', mr: '{n} उपक्रम किंवा भेट' },
+  '{n} events attended': { en: '{n} event attended', mr: '{n} कार्यक्रमाला हजर' },
+  '{n} home visits done': { en: '{n} home visit done', mr: '{n} गृहभेट झाली' },
   '{n} calls': { en: '{n} call', mr: '{n} कॉल' },
   '{n} villages': { en: '{n} village', mr: '{n} गाव' },
   '{n} groups': { en: '{n} group', mr: '{n} गट' },
@@ -43,7 +48,7 @@ const SINGULAR = {
   '{n} children': { en: '{n} child', mr: '{n} मूल' },
   '{n} working days': { en: '{n} working day', mr: '{n} कामाचा दिवस' },
   '{n} girls reached': { en: '{n} girl reached', mr: '{n} मुलीपर्यंत पोहोच' },
-  '{n} event attendances': { en: '{n} event attendance', mr: '{n} कार्यक्रम उपस्थिती' },
+  '{n} event attendances': { en: '{n} event attendance', mr: '{n} कार्यक्रम हजेरी' },
   '{n} events this month': { en: '{n} event this month', mr: 'या महिन्यात {n} कार्यक्रम' },
   '{n} villages unmapped.': { en: '{n} village unmapped.', mr: '{n} गाव नकाशावर नाही.' },
   '{n} meetings created for {month}.': { en: '{n} meeting created for {month}.', mr: '{month} साठी {n} बैठक तयार केली.' },

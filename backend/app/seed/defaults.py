@@ -12,7 +12,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from app.db import collections as c
 from app.db.indexes import ensure_indexes
 from app.db.mongodb import close_mongo_connection, connect_to_mongo, get_database
-from app.utils.dates import utcnow
+from app.utils.dates import today_local, utcnow
 
 # (code, label, label_mr, attributes)
 DEFAULT_LOOKUPS: dict[str, list[tuple[str, str, str | None, dict]]] = {
@@ -136,6 +136,22 @@ async def ensure_startup_lookups(db: AsyncDatabase) -> None:
                 ))
     if ops:
         await db[c.LOOKUPS].bulk_write(ops, ordered=False)
+
+
+async def ensure_weekly_activity_schedule(db: AsyncDatabase) -> None:
+    """The built-in Monday report: every village's activities of the week that just ended, for all Super Admins.
+
+    Added once. Pausing or deleting it on the Reports page sticks, because the record itself stays.
+    """
+    from app.services.report_delivery import next_run_after
+
+    now = utcnow()
+    await db[c.REPORT_SCHEDULES].update_one({"system_key": "weekly_activity"}, {"$setOnInsert": {
+        "system_key": "weekly_activity", "name": "Weekly activity report (every Monday)", "report_type": "weekly_activity",
+        "template_id": None, "frequency": "weekly", "run_time": "07:00", "formats": ["pdf", "xlsx"], "taluka_id": None,
+        "village_id": None, "all_super_admins": True, "recipient_user_ids": [], "recipient_emails": [], "is_active": True,
+        "next_run_at": next_run_after("weekly", today_local()), "last_run_at": None, "last_result": None,
+        "created_by": None, "created_at": now, "updated_at": now}}, upsert=True)
 
 
 async def main() -> None:

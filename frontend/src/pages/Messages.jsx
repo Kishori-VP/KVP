@@ -7,7 +7,7 @@ import { useAction, useFetch } from '../lib/hooks'
 import { t } from '../lib/i18n'
 
 function Outbox() {
-  const [f, setF] = useState({ status: '', purpose: '' })
+  const [f, setF] = useState({ status: '' })
   const [page, setPage] = useState(1)
   const [test, setTest] = useState({ to: '', body: 'KVP test message / चाचणी संदेश' })
   const [result, setResult] = useState(null)
@@ -25,9 +25,8 @@ function Outbox() {
           <Button icon={Send} busy={busy} disabled={!test.to} onClick={sendTest}>{t('Send test')}</Button>
         </div>
       </Card>
-      <Card padded={false} title={t("SMS outbox (messages to girls' families)")} actions={<>
+      <Card padded={false} title={t('SMS outbox')} actions={<>
         <Select options={['sent', 'logged', 'failed', 'skipped', 'queued']} placeholder={t('Any status')} value={f.status} onChange={(e) => { setF({ ...f, status: e.target.value }); setPage(1) }} />
-        <Select options={['event_participant_reminder', 'test']} placeholder={t('Any purpose')} value={f.purpose} onChange={(e) => { setF({ ...f, purpose: e.target.value }); setPage(1) }} />
       </>}>
         <ErrorBox message={error} />
         {data?.by_status && <div className="flex flex-wrap gap-3 px-4 pt-3 text-xs">{Object.entries(data.by_status).map(([k, n]) => <span key={k}><StatusBadge value={k} /> {n}</span>)}</div>}
@@ -40,7 +39,7 @@ function Outbox() {
               { key: 'purpose', label: t('Purpose'), render: (m) => humanize(m.purpose) },
               { key: 'body', label: t('Message'), render: (m) => <span className="line-clamp-2 max-w-md">{m.body}</span> },
               { key: 'status', label: t('Status'), render: (m) => <span><StatusBadge value={m.status} />{m.error && <span className="block text-xs text-gray-500">{m.error}</span>}</span> },
-            ]} rows={data.items} empty={t('No messages yet. Turn on “SMS reminder” when scheduling an event.')} />
+            ]} rows={data.items} empty={t('No messages yet.')} />
             <Pagination page={page} pageSize={30} total={data.total} onPage={setPage} />
           </>
         )}
@@ -77,7 +76,7 @@ export default function Messages() {
   const [tab, setTab] = useState('sms')
   return (
     <div>
-      <PageHeader title={t('SMS & sync')} subtitle={t("Messages sent to beneficiaries' families and the offline-sync health of field devices")} />
+      <PageHeader title={t('SMS & sync')} subtitle={t('Test SMS and the offline-sync health of field devices')} />
       <Tabs tabs={[{ value: 'sms', label: t('SMS outbox') }, { value: 'sync', label: t('Sync status') }]} value={tab} onChange={setTab} />
       {tab === 'sms' ? <Outbox /> : <SyncStatus />}
     </div>

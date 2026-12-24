@@ -558,7 +558,8 @@ export default function VolunteerFieldRecords() {
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const visitQuery = useFetch('/home-visits', { page: 1, page_size: 100, volunteer_id: user?.id, status: status || undefined, start_date: start || undefined, end_date: end || undefined })
-  const callQuery = useFetch('/external-calls', { page: 1, page_size: 100, caller_id: user?.id, status: status || undefined, start_date: start || undefined, end_date: end || undefined })
+  const canCall = user?.role !== 'volunteer' // calls to external girls are made by admins only
+  const callQuery = useFetch(canCall ? '/external-calls' : null, { page: 1, page_size: 100, caller_id: user?.id, status: status || undefined, start_date: start || undefined, end_date: end || undefined })
   const reportQuery = useFetch('/activity-reports', { page: 1, page_size: 100, volunteer_id: user?.id, start_date: start || undefined, end_date: end || undefined })
   const active = tab === 'visits' ? visitQuery : tab === 'calls' ? callQuery : reportQuery
   const changeVisitStatus = async (visit, nextStatus) => {
@@ -568,8 +569,8 @@ export default function VolunteerFieldRecords() {
     try { await api.patch(`/external-calls/${call.id}`, { status: nextStatus }); await callQuery.reload() } catch (e) { window.alert(e.response?.data?.detail || e.message) }
   }
   return <div className="space-y-4">
-    <PageHeader title={t('Visits, calls and daily records')} subtitle={t('Plan visits, record phone calls to external girls, and submit daily reports.')} actions={<><Button variant="secondary" icon={MapPin} onClick={() => setModal('visit')}>{t('Home visit')}</Button><Button variant="secondary" icon={PhoneCall} onClick={() => setModal('call')}>{t('Record a call')}</Button><Button icon={Plus} onClick={() => setModal('report')}>{t('Daily report')}</Button></>} />
-    <Tabs tabs={[{ value: 'visits', label: t('Home visits') }, { value: 'calls', label: t('External calls') }, { value: 'reports', label: t('Daily reports') }]} value={tab} onChange={setTab} />
+    <PageHeader title={canCall ? t('Visits, calls and daily records') : t('Visits and daily records')} subtitle={canCall ? t('Plan visits, record phone calls to external girls, and submit daily reports.') : t('Plan home visits and submit daily reports.')} actions={<><Button variant="secondary" icon={MapPin} onClick={() => setModal('visit')}>{t('Home visit')}</Button>{canCall && <Button variant="secondary" icon={PhoneCall} onClick={() => setModal('call')}>{t('Record a call')}</Button>}<Button icon={Plus} onClick={() => setModal('report')}>{t('Daily report')}</Button></>} />
+    <Tabs tabs={[{ value: 'visits', label: t('Home visits') }, ...(canCall ? [{ value: 'calls', label: t('External calls') }] : []), { value: 'reports', label: t('Daily reports') }]} value={tab} onChange={setTab} />
     {queue.length > 0 && <Card title={t('Offline submissions')} actions={<Button size="sm" variant="secondary" busy={syncingRef.current} onClick={() => syncQueue(true)}>{t('Retry sync')}</Button>}>
       <p className="mb-2 text-xs text-gray-500">{t('Field forms are stored on this device until they sync. Keep this account signed in and reconnect to upload them.')}</p>
       <div className="space-y-2">{queue.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm"><span>{t(item.label)} · {fmtDate(item.date)}</span><span className={item.error ? 'text-red-700' : 'text-amber-700'}>{item.error || t('Waiting to sync')}</span></div>)}</div>

@@ -32,6 +32,11 @@ async def lifespan(app: FastAPI):
             await ensure_startup_lookups(get_database())
         except Exception:
             log.exception("Could not add default lookups")
+        try:
+            from app.seed.defaults import ensure_weekly_activity_schedule
+            await ensure_weekly_activity_schedule(get_database())
+        except Exception:
+            log.exception("Could not add the weekly activity report schedule")
     except Exception:
         log.exception("Could not connect to MongoDB on startup")
 

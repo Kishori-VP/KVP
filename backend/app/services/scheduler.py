@@ -16,7 +16,7 @@ from app.services import notifications as notif
 from app.services.alerts import compute_alerts
 from app.services.app_settings import get_setting
 from app.services.beneficiaries import OPEN_CASE_STATUSES, refresh_case_summary
-from app.services.events import local_day_bounds, remind_participants
+from app.services.events import local_day_bounds
 from app.services.report_delivery import run_due_schedules
 from app.services.targets import with_progress
 from app.utils.dates import to_dt, today_local, utcnow
@@ -92,12 +92,6 @@ async def _volunteer_reminders(db: AsyncDatabase) -> int:
         msg = f"Starts {ev['start_time']}" + (f". Pending checklist: {', '.join(pending[:3])}" if pending else "")
         n += await notif.notify(db, ev["responsible_volunteer_id"], "event_reminder", f"Upcoming event: {ev['title']}",
                                 msg, entity_type="event", entity_id=ev["_id"], dedupe_key=f"event_reminder:{ev['_id']}")
-    if (await get_setting(db, "messaging"))["participant_reminders_enabled"]:
-        ts, te = local_day_bounds(tomorrow, tomorrow)
-        async for ev in db[c.EVENTS].find({"status": "scheduled", "notify_participants": True,
-                                           "start_at": {"$gte": ts, "$lt": te}}, {"attendance": 0}):
-            res = await remind_participants(db, ev)
-            n += res["sent"] + res["logged"]
     async for hv in db[c.HOME_VISITS].find({"status": "planned", "visit_date": {"$gte": to_dt(today), "$lte": to_dt(tomorrow)}}):
         n += await notif.notify(db, hv["volunteer_id"], "visit_reminder", "Planned home visit",
                                 f"Scheduled for {hv['visit_date']:%d %b}", entity_type="home_visit", entity_id=hv["_id"],
