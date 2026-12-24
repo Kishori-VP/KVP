@@ -103,20 +103,6 @@ class VolunteerPermissions(BaseModel):
         return self
 
 
-class MessagingRules(BaseModel):
-    participant_reminders_enabled: bool
-    participant_reminder_template: str = Field(min_length=10, max_length=500,
-                                               description="Placeholders: {title} {date} {time} {place}")
-
-    @model_validator(mode="after")
-    def placeholders(self):
-        try:
-            self.participant_reminder_template.format(title="t", date="d", time="h", place="p")
-        except (KeyError, IndexError, ValueError) as exc:
-            raise ValueError(f"Template has an unknown placeholder: {exc}")
-        return self
-
-
 class ReportSharing(BaseModel):
     allowed_external_emails: list[EmailStr] = Field(default_factory=list)
 
@@ -132,7 +118,6 @@ SETTING_SCHEMAS: dict[str, type[BaseModel] | None] = {
     "validation_rules": None,  # validated as dict[str, EntityRules] in the route
     "permissions": VolunteerPermissions,
     "report_sharing": ReportSharing,
-    "messaging": MessagingRules,
 }
 
 ProviderType = Literal["ocr", "speech_to_text", "llm", "translation", "sms", "email", "maps", "push"]

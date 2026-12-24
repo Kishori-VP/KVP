@@ -10,8 +10,9 @@ from pymongo.asynchronous.database import AsyncDatabase
 from app.core.deps import field_workers
 from app.db import collections as c
 from app.services import activity, metrics
+from app.services.activity_reports import drill_down, weekly_activity
 from app.services.beneficiaries import OPEN_CASE_STATUSES
-from app.services.events import display_status, local_day_bounds, summarize_attendance
+from app.services.events import display_status, event_gat_names, local_day_bounds, summarize_attendance
 from app.services.targets import with_progress
 from app.utils.dates import (
     PeriodType,
@@ -26,6 +27,8 @@ from app.utils.dates import (
 )
 
 REPORT_TYPES = {
+    "weekly_activity": "Weekly activity report (village, date, activities)",
+    "drill_down": "Drill-down report (taluka, village, gat, girls and boys)",
     "programme_summary": "Programme summary (KPIs vs previous period)",
     "village_wise": "Village-wise activity report",
     "taluka_wise": "Taluka-wise activity report",
@@ -289,11 +292,14 @@ async def event_completion(db, start, end, period, scope):
     labels = await _lookup_labels(db, "event_type")
     ls, le = local_day_bounds(start, end)
     rows = []
-    async for ev in db[c.EVENTS].find({"is_deleted": {"$ne": True}, "village_id": {"$in": vids}, "start_at": {"$gte": ls, "$lt": le}}).sort("start_at", 1):
+    events = await db[c.EVENTS].find({"is_deleted": {"$ne": True}, "village_id": {"$in": vids},
+                                      "start_at": {"$gte": ls, "$lt": le}}).sort("start_at", 1).to_list()
+    gats = await event_gat_names(db, events)
+    for ev in events:
         att = summarize_attendance(ev)
         rows.append({"date": ev["start_at"].astimezone(local_tz()).date(), "title": ev["title"],
                      "type": labels.get(ev["event_type"], ev["event_type"]), "village": vnames.get(ev["village_id"]),
-                     "volunteer": users.get(ev.get("responsible_volunteer_id")), "status": display_status(ev),
+                     "gat": gats.get(ev["_id"]), "volunteer": users.get(ev.get("responsible_volunteer_id")), "status": display_status(ev),
                      "expected": att["expected"], "girls_present": att["girls_present"], "others": att["other_participants"],
                      "report": "Yes" if ev.get("report") else "No", "expenditure": (ev.get("expenditure") or {}).get("total")})
     by_status: dict = defaultdict(int)
@@ -304,7 +310,7 @@ async def event_completion(db, start, end, period, scope):
                         {"label": "Girls attended (completed events)", "value": sum(r["girls_present"] for r in rows if r["status"] == "completed")}],
             "sections": [{"title": "Events", "columns": [
                 col("date", "Date"), col("title", "Event"), col("type", "Type"), col("village", "Village"),
-                col("volunteer", "Volunteer"), col("status", "Status"), col("expected", "Expected"),
+                col("gat", "Gat"), col("volunteer", "Volunteer"), col("status", "Status"), col("expected", "Expected"),
                 col("girls_present", "Girls present"), col("others", "Others"), col("report", "Report"),
                 col("expenditure", "Spend (₹)")], "rows": rows,
                 "totals": _totals(rows, ["expected", "girls_present", "others", "expenditure"])}]}
@@ -541,6 +547,8 @@ async def donor_summary(db, start, end, period, scope):
 
 
 BUILDERS = {
+    "weekly_activity": weekly_activity,
+    "drill_down": drill_down,
     "programme_summary": programme_summary,
     "village_wise": village_wise,
     "taluka_wise": taluka_wise,
@@ -581,6 +589,7 @@ async def build_report(db: AsyncDatabase, report_type: str, period: PeriodType, 
         "summary": body.get("summary", []),
         "sections": body.get("sections", []),
         "notes": body.get("notes", []),
+        **({"tree": body["tree"]} if "tree" in body else {}),
     }
 
 
@@ -647,6 +656,9 @@ def apply_template(report: dict, tpl: dict) -> dict:
                     sec["totals"] = {k: v for k, v in sec["totals"].items() if k in sel["columns"]}
             sections.append(sec)
         out["sections"] = sections
+        # The tree shows every column of its section; a template that drops or trims that section gets the flat table.
+        if not any(s.get("in_tree") and s["columns"] == by_key[s["key"]]["columns"] for s in sections):
+            out.pop("tree", None)
     notes = list(tpl.get("notes") or [])
     out["notes"] = notes + (report["notes"] if tpl.get("append_default_notes", True) else [])
     return out

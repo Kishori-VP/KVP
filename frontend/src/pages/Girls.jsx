@@ -151,7 +151,7 @@ export function GirlForm({ initial, onSaved, onCancel }) {
         <Field label={t("Father's name")}><Input value={f.household?.father_name || ''} onChange={(e) => setH('father_name', e.target.value)} /></Field>
         <Field label={t("Mother's name")}><Input value={f.household?.mother_name || ''} onChange={(e) => setH('mother_name', e.target.value)} /></Field>
         <Field label={t('Head of household')}><Input value={f.household?.head_name || ''} onChange={(e) => setH('head_name', e.target.value)} /></Field>
-        <Field label={t('Family mobile')} hint={t('Used for event SMS reminders')} error={fieldErrors.householdPhone}><Input type="tel" inputMode="numeric" autoComplete="off" value={f.household?.phone || ''} onChange={(e) => setH('phone', e.target.value)} /></Field>
+        <Field label={t('Family mobile')} error={fieldErrors.householdPhone}><Input type="tel" inputMode="numeric" autoComplete="off" value={f.household?.phone || ''} onChange={(e) => setH('phone', e.target.value)} /></Field>
         <Field label={t('Members')}><Input type="number" min={1} value={f.household?.members_count || ''} onChange={(e) => setH('members_count', e.target.value)} /></Field>
         <Field label={t('Economic status')}><Select options={['bpl', 'apl', 'unknown']} placeholder="—" value={f.household?.economic_status || ''} onChange={(e) => setH('economic_status', e.target.value)} /></Field>
         <Field label={t('Address / hamlet')} className="sm:col-span-2"><Input value={f.household?.address || ''} onChange={(e) => setH('address', e.target.value)} /></Field>

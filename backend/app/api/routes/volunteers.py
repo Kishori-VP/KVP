@@ -12,7 +12,7 @@ from app.schemas.users import AssignRequest, GroupAssignment, HandoverRequest, R
 from app.services import activity, assignments, audit, metrics, notifications
 from app.services.app_settings import get_setting
 from app.services.beneficiaries import OPEN_CASE_STATUSES
-from app.services.events import not_ongoing, local_day_bounds
+from app.services.events import event_gat_names, local_day_bounds, not_ongoing
 from app.services.targets import handle_reassignment, with_progress
 from app.utils.dates import (
     day_range,
@@ -343,12 +343,14 @@ async def my_report(db: Db, user: CurrentUser, start_date: date | None = None, e
                                                   "report_date": {"$gte": s, "$lt": e}}).sort("report_date", -1).to_list()
     events = await db[c.EVENTS].find({"responsible_volunteer_id": user["_id"],
                                       "start_at": {"$gte": s, "$lt": e}}).sort("start_at", -1).to_list()
+    gats = await event_gat_names(db, events)
     target_docs = await db[c.TARGETS].find({"volunteer_id": user["_id"],
                                              "period_start": {"$lte": to_dt(end)}, "period_end": {"$gte": to_dt(start)}}).to_list()
     targets = await with_progress(db, target_docs)
     return {"assigned": True, "village_id": str(vids[0]), "village_ids": [str(v) for v in vids], "start_date": start, "end_date": end,
             "summary": summary, "targets": serialize(targets), "visits": enriched_visits,
-            "activity_reports": serialize(reports), "events": serialize(events)}
+            "activity_reports": serialize(reports),
+            "events": serialize([{**ev, "gat_names": gats.get(ev["_id"])} for ev in events])}
 
 
 @router.get("/me/assignment-history")

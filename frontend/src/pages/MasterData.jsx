@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { confirmDelete } from '../components/ConfirmDelete'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { TalukaSelect, VillageSelect, VolunteerSelect } from '../components/pickers'
 import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Pagination, Select, Spinner, StatusBadge, Table, Tabs } from '../components/ui'
 import api from '../lib/api'
@@ -187,7 +188,7 @@ function Groups() {
   const [modal, setModal] = useState(null)
   const villages = useVillages()
   const vname = (id) => localName(villages.find((v) => v.id === id)) || '—'
-  const { data, reload } = useFetch('/groups', { ...f, page, page_size: 50 })
+  const { data, reload } = useFetch('/groups', { ...f, with_counts: true, page, page_size: 50 })
   return (
     <Card padded={false} title={t('Kishori & Bal Panchayat groups')} actions={<>
       <VillageSelect value={f.village_id} onChange={(v) => { setF({ ...f, village_id: v }); setPage(1) }} />
@@ -202,6 +203,10 @@ function Groups() {
             { key: 'village', label: t('Village'), render: (g) => vname(g.village_id) },
             { key: 'meeting', label: t('Meets'), render: (g) => g.meeting_schedule?.frequency || '—' },
             { key: 'vol', label: t('Volunteer'), render: (g) => (g.responsible_volunteer_id ? t('Assigned') : '—') },
+            { key: 'members', label: t('Members'), render: (g) => (
+              <Link className="font-medium text-brand-700 hover:underline" to={`/groups/${g.id}`} onClick={(e) => e.stopPropagation()}>
+                {g.group_type === 'bal_panchayat' ? t('{g} girls, {b} boys', { g: g.girls_count ?? 0, b: g.boys_count ?? 0 }) : t('{n} girls', { n: g.girls_count ?? 0 })}
+              </Link>) },
           ]} rows={data.items} />
           <Pagination page={page} pageSize={50} total={data.total} onPage={setPage} />
         </>

@@ -84,7 +84,8 @@ python -m pytest -q             # uses the kishori_vikas_test database, dropped 
 | Events | `/events` — calendar, checklists, attendance, report, expenditure, media, PDF/Excel export, planned vs conducted |
 | Targets | `/targets` — daily/weekly/monthly/quarterly/custom, live progress & status, revisions |
 | Dashboard | `/dashboard/*` — summary, trends, cases, villages (map), targets, participation, health, alerts, drilldown, past-vs-upcoming |
-| Reports | `/reports/{type}?format=json|pdf|xlsx`, share, schedules, generated history |
+| Reports | `/reports/{type}?format=json|pdf|xlsx`, share, schedules, generated history. `weekly_activity` (village, date, activities) is sent to all Super Admins every Monday 07:00 by a built-in schedule; `drill_down` lists taluka → village → gat → girls/boys → activities and visits |
+| External girls & calls | `/external-girls`, `/external-calls` — admins and Super Admins only |
 | Report templates | `/reports/templates` — choose sections/columns/summary, scope, title; run, share, schedule |
 | Push / SMS / sync | `/push/*` (Web Push subscriptions), `/messages` (SMS outbox, test SMS), `/sync/status` (offline sync health) |
 | Notifications | `/notifications` — in-app, announcements, run-checks |
@@ -110,7 +111,7 @@ notifications, SMS & sync, configuration and audit log.
 | Feature | Setup |
 |---------|-------|
 | Phone push notifications | `python -m app.seed.generate_vapid` → paste keys into `backend/.env`; then *Notifications → Enable push on this device* (needs HTTPS in production) |
-| SMS reminders to girls' families | *Configuration → Providers*: type `sms`, provider `console` (log only), `twilio` or `fast2sms`, mark active + default; tick *SMS reminder* when scheduling an event |
+| SMS (test messages only; events do not send SMS) | *Configuration → Providers*: type `sms`, provider `console` (log only), `twilio` or `fast2sms`, mark active + default |
 | Emailing reports | Set `SMTP_*` in `backend/.env`; external addresses must be on *Configuration → Rules → report_sharing* |
 
 ## Health check

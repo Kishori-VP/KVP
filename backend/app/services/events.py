@@ -6,8 +6,6 @@ from bson.errors import InvalidId
 
 from app.core.deps import field_workers
 from app.db import collections as c
-from app.services.app_settings import get_setting
-from app.services.messaging import normalize_phone, send_sms
 from app.utils.dates import local_tz, today_local, utcnow
 
 DEFAULT_DURATION = timedelta(hours=2)
@@ -129,6 +127,29 @@ def member_id(m: dict) -> str | None:
     return str(mid) if mid else None
 
 
+def gat_label(group: dict) -> str:
+    """Group name for reports; Bal Panchayats are marked, because both kinds can share a name."""
+    name = group.get("name") or group.get("name_en") or "?"
+    return f"{name} (Bal Panchayat)" if group.get("group_type") == "bal_panchayat" else name
+
+
+async def event_gat_names(db, events: list[dict]) -> dict:
+    """{event _id: "Gat 1, Gat 2"}: the invited groups or, when none were chosen on the event, the
+    groups of the girls and boys marked present. Events with neither are left out."""
+    ids_of = {}
+    for ev in events:
+        ids = list(ev.get("group_ids") or [])
+        if not ids:
+            marked = [*(ev.get("attendance") or []), *(ev.get("child_attendance") or [])]
+            ids = [oid_or_none(a["group_id"]) for a in marked if a.get("present") and a.get("group_id")]
+        ids_of[ev["_id"]] = list(dict.fromkeys(i for i in ids if i))
+    wanted = {i for ids in ids_of.values() for i in ids}
+    names = {g["_id"]: gat_label(g) async for g in db[c.GROUPS].find(
+        {"_id": {"$in": list(wanted)}}, {"name": 1, "name_en": 1, "group_type": 1})}
+    out = {k: ", ".join(names[i] for i in ids if i in names) for k, ids in ids_of.items()}
+    return {k: v for k, v in out.items() if v}
+
+
 async def roster_groups(db, ev: dict) -> list[dict]:
     """Groups whose members belong on the event's attendance sheet: every invited group, plus the
     Bal Panchayats based in or shared into the event's village (so their boys can be marked too)."""
@@ -191,35 +212,6 @@ async def event_roster(db, ev: dict) -> dict:
                    for g in groups],
         "people": people,
     }
-
-
-async def remind_participants(db, ev: dict, actor: dict | None = None) -> dict:
-    """SMS the families of girls in the event's invited groups (one message per phone number)."""
-    cfg = await get_setting(db, "messaging")
-    village = await db[c.VILLAGES].find_one({"_id": ev["village_id"]}, {"name": 1, "name_mr": 1})
-    local = ev["start_at"].astimezone(local_tz())
-    body = cfg["participant_reminder_template"].format(
-        title=ev["title"], date=local.strftime("%d-%m-%Y"), time=local.strftime("%H:%M"),
-        place=ev.get("location_name") or (village or {}).get("name_mr") or (village or {}).get("name") or "")
-    counts = {"sent": 0, "logged": 0, "failed": 0, "skipped": 0, "duplicate": 0, "no_phone": 0}
-    seen = set()
-    invited = ev.get("group_ids", [])
-    async for g in db[c.GIRLS].find({"$or": [{"group_id": {"$in": invited}}, {"bal_panchayat_id": {"$in": invited}}],
-                                     "is_deleted": {"$ne": True}, "enrollment.status": "active"},
-                                    {"girl_code": 1, "name": 1, "phone": 1, "household.phone": 1}):
-        phone = normalize_phone(g.get("phone")) or normalize_phone((g.get("household") or {}).get("phone"))
-        if not phone:
-            counts["no_phone"] += 1
-            continue
-        if phone in seen:
-            continue
-        seen.add(phone)
-        doc = await send_sms(db, phone, body, purpose="event_participant_reminder", entity_type="event",
-                             entity_id=ev["_id"], recipient_name=g.get("name") or g["girl_code"],
-                             dedupe_key=f"event_reminder:{ev['_id']}:{phone}",
-                             created_by=actor["_id"] if actor else None)
-        counts["duplicate" if doc is None else doc["status"]] += 1
-    return counts
 
 
 MEETING_EVENT_TYPES = {"kishori": "kishori_meeting", "bal_panchayat": "bal_panchayat_meeting"}
@@ -335,7 +327,6 @@ def meeting_event_doc(group: dict, meeting_date: date, start_time: str, end_time
         "report": None,
         "expenditure": {"items": [], "total": 0, "resources_used": []},
         "planned_budget": None,
-        "notify_participants": False,
         "media_ids": [],
         "reschedule_history": [],
         "cancel_reason": None,

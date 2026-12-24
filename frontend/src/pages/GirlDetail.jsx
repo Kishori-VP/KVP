@@ -8,6 +8,7 @@ import { Badge, Button, Card, DefinitionList, ErrorBox, Field, Input, Modal, Pag
 import api, { errorMessage } from '../lib/api'
 import { fmtDate, fmtDateTime, humanize, todayISO } from '../lib/format'
 import { useAction, useFetch, useLookups } from '../lib/hooks'
+import GirlTimeline from '../components/GirlTimeline'
 import { GirlForm } from './Girls'
 import { AADHAAR_SIDES, uploadAadhaar } from '../lib/aadhaar'
 import { casteLabel, categoryLabel, getLang, localName, t } from '../lib/i18n'
@@ -393,7 +394,7 @@ export function TransferToExternalModal({ open, girl, onClose, onTransferred }) 
             <Select
               options={[
                 { value: 'active', label: t('Active (सक्रिय)') },
-                { value: 'follow_up', label: t('Needs Follow-up (पाठपुरावा आवश्यक)') },
+                { value: 'follow_up', label: t('Needs Follow-up (फॉलो-अप आवश्यक)') },
                 { value: 'closed', label: t('Closed / Inactive (बंद)') },
               ]}
               value={status}
@@ -432,12 +433,12 @@ export default function GirlDetail() {
       alert(errorMessage(e))
     }
   }
-  const [tab, setTab] = useState('profile')
+  const [tab, setTab] = useState(isVolunteer ? 'profile' : 'timeline')
   const [editing, setEditing] = useState(false)
   const [aadhaarVersion, setAadhaarVersion] = useState(0)
   const [newCase, setNewCase] = useState(false)
   const [merging, setMerging] = useState(false)
-  const { data: part } = useFetch(tab === 'participation' ? `/girls/${id}/participation` : null)
+  const { data: part } = useFetch(tab === 'timeline' ? `/girls/${id}/participation` : null)
   const { data: cases, reload: reloadCases } = useFetch(tab === 'cases' ? `/girls/${id}/cases` : null)
   const [transferring, setTransferring] = useState(false)
 
@@ -481,7 +482,7 @@ export default function GirlDetail() {
         {g.case_summary?.open > 0 && <Badge tone="orange">{t('{n} open case(s)', { n: g.case_summary.open })}</Badge>}
         {g.health_summary?.anaemia_status && <Badge tone="yellow">{t('Anaemia')}: {humanize(g.health_summary.anaemia_status)}</Badge>}
       </div>
-      <Tabs tabs={['profile', 'health', 'cases', 'participation']} value={tab} onChange={setTab} />
+      <Tabs tabs={isVolunteer ? ['profile', 'health', 'cases', 'timeline'] : ['timeline', 'profile', 'health', 'cases']} value={tab} onChange={setTab} />
 
       {tab === 'profile' && (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -534,18 +535,7 @@ export default function GirlDetail() {
           )}
         </Card>
       )}
-      {tab === 'participation' && (
-        <Card title={t('Participation history')}>
-          {!part ? <Spinner /> : (
-            <Table rowKey={(r) => `${r.type}-${r.id}`} columns={[
-              { key: 'date', label: t('Date'), render: (r) => fmtDateTime(r.date) },
-              { key: 'type', label: t('Type'), render: (r) => humanize(r.type) },
-              { key: 'detail', label: t('Detail'), render: (r) => r.title || humanize(r.purpose || r.source) || '—' },
-              { key: 'status', label: t('Status'), render: (r) => (r.present !== undefined ? (r.present ? t('Present') : t('Absent')) : humanize(r.visit_status || r.event_status)) },
-            ]} rows={part.items} empty={t('No participation recorded yet.')} />
-          )}
-        </Card>
-      )}
+      {tab === 'timeline' && <GirlTimeline data={part} />}
 
       <Modal open={editing} title={t('Edit {code}', { code: g.girl_code })} onClose={() => setEditing(false)} wide>
         <GirlForm initial={{ ...g, dob: g.dob?.slice(0, 10) }} onCancel={() => setEditing(false)} onSaved={(r) => { setData({ ...g, ...r }); setEditing(false); setAadhaarVersion((v) => v + 1); reload() }} />
@@ -558,7 +548,7 @@ export default function GirlDetail() {
         onClose={() => setTransferring(false)}
         onTransferred={() => {
           setTransferring(false)
-          nav('/external-girls')
+          nav(isVolunteer ? '/girls' : '/external-girls') // the External girls list is for admins
         }}
       />
 

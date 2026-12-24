@@ -1,8 +1,8 @@
 """External girls and phone outreach calls.
 
-External girls are girls outside the regular village Kishori groups.
-Their data is visible to all users (both Stakeholders and Tais/Volunteers),
-and Tais reach and support them via phone calls instead of house visits.
+External girls are girls outside the regular village Kishori groups. They are supported by
+phone calls instead of house visits. Only admins make these calls: Super Admin and Admin-1 can
+read and write, Admin-2 can read, and volunteers have no access.
 """
 
 from datetime import date, timedelta
@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.core.deps import CurrentUser, Db, Pagination, check_not_read_only
+from app.core.deps import Db, Pagination, Stakeholder, check_can_delete, check_not_read_only
 from app.db import collections as c
 from app.schemas.external_girls import (
     CallPurpose,
@@ -104,7 +104,7 @@ async def _ensure_not_duplicate(db, name: str | None, location: str | None, phon
 @router.get("/external-girls")
 async def list_external_girls(
     db: Db,
-    user: CurrentUser,
+    user: Stakeholder,
     pg: Pagination,
     q: str | None = Query(None, description="Search by name, phone, location or guardian"),
     status: Literal["active", "follow_up", "closed"] | None = None,
@@ -112,7 +112,7 @@ async def list_external_girls(
         False, description="Filter for girls not called in the last 30 days"
     ),
 ):
-    """List external girls. Visible to all users without village scoping."""
+    """List external girls (admins only, all villages)."""
     query: dict = {"is_deleted": {"$ne": True}}
     if status:
         query["status"] = status
@@ -150,7 +150,7 @@ async def list_external_girls(
 async def create_external_girl(
     body: ExternalGirlCreate,
     db: Db,
-    user: CurrentUser,
+    user: Stakeholder,
 ):
     """Register a new external girl. Admin-2 is read-only."""
     check_not_read_only(user)
@@ -191,7 +191,7 @@ async def create_external_girl(
 async def get_external_girl(
     girl_id: str,
     db: Db,
-    user: CurrentUser,
+    user: Stakeholder,
 ):
     """Get single external girl with recent calls."""
     girl = await get_or_404(db[c.EXTERNAL_GIRLS], girl_id, "External girl")
@@ -210,7 +210,7 @@ async def update_external_girl(
     girl_id: str,
     body: ExternalGirlUpdate,
     db: Db,
-    user: CurrentUser,
+    user: Stakeholder,
 ):
     """Update external girl profile. Admin-2 is read-only."""
     check_not_read_only(user)
@@ -248,12 +248,11 @@ async def update_external_girl(
 async def delete_external_girl(
     girl_id: str,
     db: Db,
-    user: CurrentUser,
+    user: Stakeholder,
     reason: str = Query("Deleted", min_length=2),
 ):
     """Soft delete an external girl."""
     girl = await get_or_404(db[c.EXTERNAL_GIRLS], girl_id, "External girl")
-    from app.core.deps import check_can_delete
     check_can_delete(user)
     now = utcnow()
     await db[c.EXTERNAL_GIRLS].update_one(
@@ -276,7 +275,7 @@ async def delete_external_girl(
 @router.get("/external-calls")
 async def list_external_calls(
     db: Db,
-    user: CurrentUser,
+    user: Stakeholder,
     pg: Pagination,
     external_girl_id: ObjectIdStr | None = None,
     caller_id: ObjectIdStr | None = None,
@@ -285,7 +284,7 @@ async def list_external_calls(
     start_date: date | None = None,
     end_date: date | None = None,
 ):
-    """List calls made to external girls. Visible to all users."""
+    """List calls made to external girls (admins only)."""
     query: dict = {}
     if external_girl_id:
         query["external_girl_id"] = oid(external_girl_id)
@@ -308,7 +307,7 @@ async def list_external_calls(
 async def create_external_call(
     body: ExternalCallCreate,
     db: Db,
-    user: CurrentUser,
+    user: Stakeholder,
 ):
     """Record or plan a call to an external girl (replaces house visit).
 
@@ -359,7 +358,7 @@ async def create_external_call(
 async def get_external_call(
     call_id: str,
     db: Db,
-    user: CurrentUser,
+    user: Stakeholder,
 ):
     """Get single call details."""
     call = await get_or_404(db[c.EXTERNAL_CALLS], call_id, "External call")
@@ -371,14 +370,11 @@ async def update_external_call(
     call_id: str,
     body: ExternalCallUpdate,
     db: Db,
-    user: CurrentUser,
+    user: Stakeholder,
 ):
     """Update call record. Admin-2 is read-only."""
     check_not_read_only(user)
     before = await get_or_404(db[c.EXTERNAL_CALLS], call_id, "External call")
-    from app.core.deps import ADMIN_ROLES
-    if user.get("role") not in ADMIN_ROLES and before.get("caller_id") != user["_id"] and before.get("created_by") != user["_id"]:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only admins or the caller can modify this call record")
     updates = body.model_dump(exclude_unset=True)
     if not updates:
         return serialize(before)
@@ -406,11 +402,10 @@ async def update_external_call(
 async def delete_external_call(
     call_id: str,
     db: Db,
-    user: CurrentUser,
+    user: Stakeholder,
 ):
     """Delete a call record."""
     call = await get_or_404(db[c.EXTERNAL_CALLS], call_id, "External call")
-    from app.core.deps import check_can_delete
     check_can_delete(user)
     await db[c.EXTERNAL_CALLS].delete_one({"_id": call["_id"]})
     await recompute_call_summary(db, call["external_girl_id"])

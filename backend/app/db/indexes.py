@@ -100,7 +100,8 @@ INDEXES: dict[str, list[IndexModel]] = {
     c.APP_SETTINGS: [IndexModel("key", unique=True)],
     c.PROVIDER_CONFIGS: [IndexModel([("provider_type", ASCENDING), ("provider_name", ASCENDING)], unique=True)],
     c.REPORT_TEMPLATES: [IndexModel("name", unique=True), IndexModel([("report_type", ASCENDING), ("is_active", ASCENDING)])],
-    c.REPORT_SCHEDULES: [IndexModel([("is_active", ASCENDING), ("next_run_at", ASCENDING)])],
+    c.REPORT_SCHEDULES: [IndexModel([("is_active", ASCENDING), ("next_run_at", ASCENDING)]),
+                         IndexModel("system_key", unique=True, partialFilterExpression={"system_key": {"$type": "string"}})],
     c.GENERATED_REPORTS: [IndexModel("created_at")],
     c.AI_KNOWLEDGE_CHUNKS: [
         IndexModel([("source_collection", ASCENDING), ("source_id", ASCENDING), ("chunk_no", ASCENDING)], unique=True),

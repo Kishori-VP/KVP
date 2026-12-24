@@ -410,6 +410,23 @@ async def _check_responsible(db, volunteer_id, village_id):
     return vol["_id"]
 
 
+async def _add_member_counts(db, groups: list[dict]) -> None:
+    """girls_count / boys_count per group. A registered girl who is also listed as a Bal Panchayat member counts once."""
+    ids = [oid(g["id"]) for g in groups]
+    girls: dict = {i: set() for i in ids}
+    async for g in db[c.GIRLS].find({"$or": [{"group_id": {"$in": ids}}, {"bal_panchayat_id": {"$in": ids}}],
+                                     "is_deleted": {"$ne": True}}, {"group_id": 1, "bal_panchayat_id": 1}):
+        for gid in (g.get("group_id"), g.get("bal_panchayat_id")):
+            if gid in girls:
+                girls[gid].add(str(g["_id"]))
+    for g in groups:
+        members = g.get("members") or []
+        listed = {m["girl_id"] for m in members if m.get("girl_id")}
+        unregistered = sum(1 for m in members if not m.get("girl_id") and m.get("gender") == "girl")
+        g["girls_count"] = len(girls[oid(g["id"])] | listed) + unregistered
+        g["boys_count"] = sum(1 for m in members if m.get("gender") == "boy")
+
+
 @router.get("/groups")
 async def list_groups(
     db: Db,
@@ -421,6 +438,7 @@ async def list_groups(
     responsible_volunteer_id: ObjectIdStr | None = None,
     include_inactive: bool = False,
     home_village_only: bool = Query(False, description="Only groups based in the village(s), not shared into them"),
+    with_counts: bool = Query(False, description="Admins: add girls_count and boys_count to each group"),
 ):
     scope = bal_panchayat_scope(user, village_id) if home_village_only else group_scope(user, village_id)
     if home_village_only and village_id and user.get("role") in ADMIN_ROLES:
@@ -434,7 +452,10 @@ async def list_groups(
         query["responsible_volunteer_id"] = oid(responsible_volunteer_id)
     if not include_inactive:
         query["is_active"] = True
-    return await paginate(db[c.GROUPS], query, pg.page, pg.page_size, sort=[("group_number", 1), ("name", 1)])
+    out = await paginate(db[c.GROUPS], query, pg.page, pg.page_size, sort=[("group_number", 1), ("name", 1)])
+    if with_counts and user.get("role") in ADMIN_ROLES:
+        await _add_member_counts(db, out["items"])
+    return out
 
 
 @router.get("/children")

@@ -4,7 +4,8 @@ import { confirmDelete } from '../components/ConfirmDelete'
 import { PeriodPicker, TalukaSelect, VillageSelect } from '../components/pickers'
 import { Badge, Button, Card, Checkbox, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, StatusBadge, Table, Tabs, Textarea } from '../components/ui'
 import api, { clean, download, errorMessage } from '../lib/api'
-import { fmtDateTime, fmtNum, humanize, todayISO } from '../lib/format'
+import { fmtDate, fmtDateTime, fmtNum, humanize, todayISO } from '../lib/format'
+import ReportTree from '../components/ReportTree'
 import { useAction, useFetch } from '../lib/hooks'
 import { t } from '../lib/i18n'
 
@@ -61,31 +62,38 @@ function downloadLabel(formats) {
   return formats.length > 1 ? t('Download {n} formats (ZIP)', { n: formats.length }) : t('Download {format}', { format: formatLabel(formats[0] || '') })
 }
 
+function reportCell(v) {
+  if (Array.isArray(v)) return v.join(', ')
+  if (typeof v !== 'string') return fmtNum(v)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return <span className="whitespace-nowrap">{fmtDate(v)}</span>
+  return /^[a-z]+(_[a-z]+)+$/.test(v) ? <StatusBadge value={v} /> : fmtNum(v)
+}
+
 function ReportView({ report }) {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-lg font-semibold text-gray-900">{report.title}</h2>
+        <h2 className="text-lg font-semibold text-gray-900">{t(report.title)}</h2>
         <p className="text-sm text-gray-500">{report.subtitle} · {report.period.label}</p>
       </div>
       {report.summary.length > 0 && (
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           {report.summary.map((s) => (
             <div key={s.label} className="rounded-lg border border-black/10 bg-white px-3 py-2">
-              <div className="text-xs text-gray-500">{s.label}</div>
+              <div className="text-xs text-gray-500">{t(s.label)}</div>
               <div className="text-lg font-semibold">{fmtNum(s.value)}</div>
             </div>
           ))}
         </div>
       )}
       {report.sections.map((sec) => (
-        <Card key={sec.key || sec.title} title={sec.title} padded={false}>
+        <Card key={sec.key || sec.title} title={t(sec.title)} padded={false}>
           <Table rowKey={(r) => JSON.stringify(r)} columns={sec.columns.map((c) => ({
-            key: c.key, label: c.label,
-            render: (r) => { const v = r[c.key]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' && /^[a-z]+(_[a-z]+)+$/.test(v) ? <StatusBadge value={v} /> : fmtNum(v) },
-          }))} rows={sec.totals ? [...sec.rows, { ...sec.totals, [sec.columns[0].key]: 'Total' }] : sec.rows} empty={t('No data for this period.')} />
+            key: c.key, label: t(c.label), render: (r) => reportCell(r[c.key]),
+          }))} rows={sec.totals ? [...sec.rows, { ...sec.totals, [sec.columns[0].key]: t('Total') }] : sec.rows} empty={t('No data for this period.')} />
         </Card>
       ))}
+      {report.tree && <ReportTree tree={report.tree} />}
       {report.notes?.length > 0 && <ul className="list-disc pl-5 text-xs text-gray-500">{report.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
     </div>
   )
@@ -126,6 +134,11 @@ function RunReport() {
   const [downloading, setDownloading] = useState(false)
   const { busy, error, run } = useAction()
   const params = clean({ ...period, ...scope })
+  const pickType = (next) => {
+    setType(next)
+    setReport(null)
+    if (next === 'weekly_activity') setPeriod({ period: 'weekly', reference_date: todayISO() })
+  }
   const exportFiles = () => run(async () => {
     setDownloading(true)
     try {
@@ -150,7 +163,7 @@ function RunReport() {
     <div className="space-y-4">
       <Card>
         <div className="flex flex-wrap items-end gap-2">
-          <Field label={t('Report')}><Select options={reportTypeOptions(types)} value={type} onChange={(e) => { setType(e.target.value); setReport(null) }} /></Field>
+          <Field label={t('Report')}><Select options={reportTypeOptions(types)} value={type} onChange={(e) => pickType(e.target.value)} /></Field>
           <PeriodPicker value={period} onChange={setPeriod} />
           <Field label={t('Taluka')}><TalukaSelect value={scope.taluka_id} onChange={(v) => setScope({ taluka_id: v, village_id: '' })} /></Field>
           <Field label={t('Village')}><VillageSelect value={scope.village_id} talukaId={scope.taluka_id} onChange={(v) => setScope({ ...scope, village_id: v })} /></Field>
@@ -343,6 +356,7 @@ function Schedules() {
         { key: 'report_type', label: t('Report'), render: (s) => (s.template_id ? <Badge tone="brand">{t('Template')}</Badge> : types?.report_types?.[s.report_type]) },
         { key: 'formats', label: t('Formats'), render: (s) => (s.formats || []).map(formatLabel).join(', ') },
         { key: 'frequency', label: t('Every'), render: (s) => t('{freq} at {time}', { freq: humanize(s.frequency), time: s.run_time }) },
+        { key: 'recipients', label: t('Recipients'), render: (s) => (s.all_super_admins ? t('All Super Admins') : fmtNum((s.recipient_user_ids || []).length)) },
         { key: 'next_run_at', label: t('Next run'), render: (s) => fmtDateTime(s.next_run_at) },
         { key: 'last', label: t('Last run'), render: (s) => (s.last_run_at ? <span>{fmtDateTime(s.last_run_at)} <StatusBadge value={s.last_result?.status === 'ok' ? 'completed' : 'failed'} /></span> : '—') },
         { key: 'is_active', label: '', render: (s) => (

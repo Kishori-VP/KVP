@@ -175,11 +175,14 @@ async def schedule_template(db: AsyncDatabase, sch: dict) -> dict | None:
 
 async def run_schedule(db: AsyncDatabase, sch: dict, start: date, end: date, actor: dict | None = None) -> dict:
     tpl = await schedule_template(db, sch)
+    user_ids = sch.get("recipient_user_ids", [])
+    if sch.get("all_super_admins"):  # whoever is a Super Admin on the day it runs
+        user_ids = await db[c.USERS].distinct("_id", {"is_active": True, "role": {"$in": SUPER_ADMIN_ROLES}})
     return await generate_and_share(
         db, report_type=tpl["report_type"] if tpl else sch["report_type"], period="custom", reference=None,
         start=start, end=end, formats=sch["formats"],
         # Schedule scope wins; otherwise fall back to the template's scope.
         taluka_id=sch.get("taluka_id") or (tpl or {}).get("taluka_id"),
         village_id=sch.get("village_id") or (tpl or {}).get("village_id"),
-        recipient_user_ids=sch.get("recipient_user_ids", []), recipient_emails=sch.get("recipient_emails", []),
+        recipient_user_ids=user_ids, recipient_emails=sch.get("recipient_emails", []),
         actor=actor, schedule_id=sch["_id"], template=tpl)

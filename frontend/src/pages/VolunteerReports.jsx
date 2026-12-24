@@ -13,11 +13,11 @@ function monthStart() {
 function exportCsv(data) {
   if (!data) return
   const rows = [
-    ['Type', 'Date', 'Title / activities', 'Girl names', 'Status', 'Notes'],
-    ...(data.visits || []).map((r) => ['Home visit', r.visit_date, r.purpose, (r.girl_names || []).join('; '), r.status, r.observations || r.notes || '']),
-    ...(data.activity_reports || []).map((r) => ['Daily report', r.report_date, (r.activities || []).join('; '), '', r.approval?.status || '', r.topics_discussed || '']),
-    ...(data.events || []).map((r) => ['Event', r.start_at, r.title, '', r.status, r.report?.outcomes || '']),
-    ...(data.targets || []).map((r) => ['Target', r.period_start, r.title, '', r.progress?.status || '', `${r.progress?.achieved || 0}/${r.target_value}`]),
+    ['Type', 'Date', 'Title / activities', 'Gat', 'Girl names', 'Status', 'Notes'],
+    ...(data.visits || []).map((r) => ['Home visit', r.visit_date, r.purpose, '', (r.girl_names || []).join('; '), r.status, r.observations || r.notes || '']),
+    ...(data.activity_reports || []).map((r) => ['Daily report', r.report_date, (r.activities || []).join('; '), '', '', r.approval?.status || '', r.topics_discussed || '']),
+    ...(data.events || []).map((r) => ['Event', r.start_at, r.title, r.gat_names || '', '', r.status, r.report?.outcomes || '']),
+    ...(data.targets || []).map((r) => ['Target', r.period_start, r.title, '', '', r.progress?.status || '', `${r.progress?.achieved || 0}/${r.target_value}`]),
   ]
   const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n')
   const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8;' })
@@ -100,6 +100,7 @@ export default function VolunteerReports() {
         <Table columns={[
           { key: 'title', label: t('Event'), className: 'font-medium' },
           { key: 'start_at', label: t('Date'), render: (r) => fmtDateTime(r.start_at) },
+          { key: 'gat_names', label: t('Gat'), render: (r) => r.gat_names || '—' },
           { key: 'status', label: t('Status'), render: (r) => <StatusBadge value={r.status} /> },
           { key: 'report', label: t('Report'), render: (r) => r.report ? <StatusBadge value={r.approval?.status || 'submitted'} /> : <StatusBadge value="pending" /> },
         ]} rows={data?.events || []} empty={t('No assigned events in this period.')} />

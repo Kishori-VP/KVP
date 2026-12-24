@@ -7,9 +7,11 @@ A report is a dict:
   "summary": [{"label": str, "value": any}],
   "sections": [{"title": str, "columns": [{"key": str, "label": str}], "rows": [dict]}],
   "notes": [str],
+  "tree": [taluka -> villages -> gats -> members]  (drill-down report only; replaces the "in_tree" section)
 }
 """
 
+import contextlib
 import csv
 import io
 import re
@@ -24,12 +26,13 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 from fpdf import FPDF
-from fpdf.fonts import FontFace
+from fpdf.fonts import FontFace, TTFFont
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from app.core.config import settings
+from app.services.activity_reports import MEMBER_COLS, activity_text, counted, member_rows
 from app.utils.dates import local_tz
 
 FONT_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
@@ -70,7 +73,66 @@ def _generated_line() -> str:
     return f"Generated {datetime.now(local_tz()):%d-%m-%Y %H:%M} IST · {settings.app_name}"
 
 
+def _flat_sections(report: dict) -> list[dict]:
+    """Sections drawn as plain tables: with a tree, the section holding the same rows is skipped."""
+    return [s for s in report.get("sections", []) if not (report.get("tree") and s.get("in_tree"))]
+
+
+def _counts(node: dict) -> str:
+    parts = [(node.get("gats_count"), "gats"), (node.get("girls"), "girls"), (node.get("boys"), "boys"),
+             (node.get("activity_count"), "activities and visits")]
+    return ", ".join(counted(n, word) for n, word in parts if n)
+
+
+def _gat_heading(gat: dict) -> str:
+    kind = f"{gat['type_label']}: " if gat["type_label"] else ""
+    return f"{kind}{gat['name']} ({_counts(gat) or 'no members'})"
+
+
+DAY_COLS = [{"key": "date", "label": "Date"}, {"key": "text", "label": "Activities conducted in the village"}]
+
+
 # ---------------------------------------------------------------- Excel
+
+def _xlsx_tree(wb: Workbook, tree: list[dict]) -> None:
+    """One sheet with collapsible rows: taluka > village > gat > girls and boys > each activity or visit."""
+    sh = wb.create_sheet("Drill-down")
+    head = ["Taluka", "Village", "Gat", "Name / activity", "Girl / Boy", "Date", "Events attended", "Home visits"]
+    sh.append(head)
+    for cell in sh[1]:
+        cell.fill, cell.font = PatternFill("solid", fgColor=BRAND), Font(bold=True, color="FFFFFF")
+    for i, width in enumerate((18, 24, 38, 52, 12, 13, 12, 12), start=1):
+        sh.column_dimensions[get_column_letter(i)].width = width
+    sh.sheet_properties.outlinePr.summaryBelow = False  # the + sits on the parent row, above its children
+    fills = {0: "D9BFE2", 1: "EADCF0", 2: "F6F0F8"}
+
+    def add(values: list, level: int) -> None:
+        sh.append(values)
+        row = sh.max_row
+        if level:
+            sh.row_dimensions[row].outlineLevel = level
+        if level > 1:
+            sh.row_dimensions[row].hidden = True  # opens on talukas and villages; click + to go deeper
+        if level in fills:
+            for cell in sh[row]:
+                cell.fill, cell.font = PatternFill("solid", fgColor=fills[level]), Font(bold=True)
+
+    for t in tree:
+        add([t["name"], None, None, _counts(t), None, None, None, None], 0)
+        for v in t["villages"]:
+            add([t["name"], v["name"], None, _counts(v), None, None, None, None], 1)
+            if v["activities"]:
+                add([t["name"], v["name"], "Village activities", counted(len(v["activities"]), "activities and visits"), None, None, None, None], 2)
+                for a in v["activities"]:
+                    add([t["name"], v["name"], None, a["text"], None, _fmt(a["date"]), None, None], 3)
+            for g in v["gats"]:
+                add([t["name"], v["name"], _gat_heading(g), None, None, None, g["events"], g["visits"]], 2)
+                for m in g["members"]:
+                    add([t["name"], v["name"], g["name"], m["name"], m["gender"].title(), None, m["events"], m["visits"]], 3)
+                    for a in m["activities"]:
+                        add([t["name"], v["name"], g["name"], f"    {a['text']}", None, _fmt(a["date"]), None, None], 4)
+    sh.freeze_panes = "A2"
+
 
 def to_xlsx(report: dict) -> bytes:
     wb = Workbook()
@@ -100,8 +162,8 @@ def to_xlsx(report: dict) -> bytes:
     ws.column_dimensions["A"].width = 48
     ws.column_dimensions["B"].width = 22
 
-    used = set()
-    for section in report.get("sections", []):
+    used = {"Drill-down"}
+    for section in _flat_sections(report):
         name = (section["title"][:28] or "Data").replace("/", "-").replace(":", "")
         base, i = name, 2
         while name in used:
@@ -124,6 +186,8 @@ def to_xlsx(report: dict) -> bytes:
             longest = max([len(str(col["label"]))] + [len(str(_fmt(r.get(col["key"])))) for r in section["rows"][:500]])
             sh.column_dimensions[get_column_letter(idx)].width = min(max(10, longest + 2), 60)
         sh.freeze_panes = "A2"
+    if report.get("tree"):
+        _xlsx_tree(wb, report["tree"])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -148,6 +212,26 @@ class _PDF(FPDF):
         self.cell(0, 8, f"{_generated_line()}   ·   Page {self.page_no()}/{{nb}}", align="C")
 
 
+_WIDTHS: dict[tuple, tuple[int, float]] = {}
+
+
+class _FastFont(TTFFont):
+    """While wrapping a line, fpdf2 measures all its pieces again for every character it adds, and a line
+    mixing Marathi and English has many pieces. Remembering widths gives the same pages much faster."""
+
+    __slots__ = ()
+
+    def shaped_text_width(self, text, font_size_pt, text_shaping_params):
+        p = text_shaping_params or {}
+        key = (self.fontkey, text, font_size_pt, p.get("fragment_direction"), p.get("script"), p.get("language"))
+        width = _WIDTHS.get(key)
+        if width is None:
+            if len(_WIDTHS) > 100_000:
+                _WIDTHS.clear()  # keep memory bounded
+            width = _WIDTHS[key] = super().shaped_text_width(text, font_size_pt, text_shaping_params)
+        return width
+
+
 def _new_pdf(title: str, landscape: bool) -> _PDF:
     pdf = _PDF(orientation="L" if landscape else "P", unit="mm", format="A4")
     pdf.report_title = title
@@ -157,6 +241,9 @@ def _new_pdf(title: str, landscape: bool) -> _PDF:
     pdf.add_font("NotoDeva", "B", str(FONT_DIR / "NotoSansDevanagari-Bold.ttf"))
     pdf.set_fallback_fonts(["NotoDeva"])
     pdf.set_text_shaping(True)
+    for font in pdf.fonts.values():
+        with contextlib.suppress(TypeError):  # only a speed-up: an fpdf2 that forbids this still works
+            font.__class__ = _FastFont
     pdf.set_auto_page_break(True, margin=15)
     pdf.alias_nb_pages()
     pdf.add_page()
@@ -187,8 +274,50 @@ def _pdf_table(pdf: _PDF, columns: list[dict], rows: list[dict], totals: dict | 
                         style=FontFace(emphasis="BOLD"))
 
 
+def _pdf_heading(pdf: _PDF, text: str, size: float, room: float = 25) -> None:
+    if pdf.get_y() > pdf.h - pdf.b_margin - room:
+        pdf.add_page()  # never leave a heading alone at the foot of a page
+    pdf.set_font("NotoSans", "B", size)
+    pdf.multi_cell(0, size * 0.55, text, new_x="LMARGIN", new_y="NEXT")
+
+
+def _pdf_tree(pdf: _PDF, tree: list[dict]) -> None:
+    """Taluka > village > gat headings with one line per girl or boy. Drawn as text lines rather than
+    tables: a full report has thousands of people and must finish within the server's time limit."""
+    for t in tree:
+        pdf.add_page()
+        _pdf_heading(pdf, f"Taluka: {t['name']} ({_counts(t)})", 14)
+        for v in t["villages"]:
+            pdf.ln(3)
+            pdf.set_text_color(123, 45, 142)
+            _pdf_heading(pdf, f"Village: {v['name']} ({_counts(v) or 'no records'})", 11.5)
+            pdf.set_text_color(0, 0, 0)
+            pdf.set_font("NotoSans", "", 8)
+            for a in v["activities"]:
+                pdf.multi_cell(0, 4.2, f"{_fmt(a['date'])}  {a['text']}", new_x="LMARGIN", new_y="NEXT")
+            for g in v["gats"]:
+                pdf.ln(1.5)
+                _pdf_heading(pdf, _gat_heading(g), 9.5, room=15)
+                pdf.set_font("NotoSans", "", 8)
+                quiet = []
+                for m in g["members"]:
+                    if not m["activities"]:
+                        quiet.append(m)
+                        continue
+                    pdf.set_x(pdf.l_margin + 4)
+                    pdf.multi_cell(0, 4.2, f"• {m['name']} ({m['gender'].title()}): {activity_text(m['activities'])}",
+                                   new_x="LMARGIN", new_y="NEXT")
+                for gender, word in (("girl", "Girls"), ("boy", "Boys")):
+                    names = [m["name"] for m in quiet if m["gender"] == gender]
+                    if names:
+                        pdf.set_x(pdf.l_margin + 4)
+                        pdf.multi_cell(0, 4.2, f"• {word} with no activity in this period ({len(names)}): {', '.join(names)}",
+                                       new_x="LMARGIN", new_y="NEXT")
+
+
 def to_pdf(report: dict) -> bytes:
-    widest = max([len(s["columns"]) for s in report.get("sections", [])] + [0])
+    sections = _flat_sections(report)
+    widest = max([len(s["columns"]) for s in sections] + [0])
     pdf = _new_pdf(report["title"], landscape=widest > 6)
     pdf.set_font("NotoSans", "B", 15)
     pdf.multi_cell(0, 8, report["title"], new_x="LMARGIN", new_y="NEXT")
@@ -203,7 +332,7 @@ def to_pdf(report: dict) -> bytes:
         pdf.cell(0, 7, "Key indicators", new_x="LMARGIN", new_y="NEXT")
         _pdf_table(pdf, [{"key": "label", "label": "Indicator"}, {"key": "value", "label": "Value"}], report["summary"])
         pdf.ln(4)
-    for section in report.get("sections", []):
+    for section in sections:
         if not section["rows"]:
             continue
         pdf.set_font("NotoSans", "B", 11)
@@ -215,6 +344,9 @@ def to_pdf(report: dict) -> bytes:
             pdf.set_font("NotoSans", "", 8)
             pdf.cell(0, 6, f"Showing first 2000 of {len(rows)} rows. Use the Excel export for the full list.",
                      new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(4)
+    if report.get("tree"):
+        _pdf_tree(pdf, report["tree"])
         pdf.ln(4)
     if report.get("notes"):
         pdf.set_font("NotoSans", "B", 10)
@@ -290,7 +422,8 @@ def to_docx(report: dict) -> bytes:
     style = doc.styles["Normal"]
     style.font.name = "Nirmala UI"  # ships with Windows and covers both Latin and Devanagari
     style.font.size = Pt(9)
-    if max([len(s["columns"]) for s in report.get("sections", [])] + [0]) > 6:
+    sections = _flat_sections(report)
+    if max([len(s["columns"]) for s in sections] + [0]) > 6:
         sec = doc.sections[0]
         sec.orientation = WD_ORIENT.LANDSCAPE
         sec.page_width, sec.page_height = sec.page_height, sec.page_width
@@ -301,7 +434,7 @@ def to_docx(report: dict) -> bytes:
     if report.get("summary"):
         doc.add_heading("Key indicators", level=2)
         _docx_table(doc, [{"key": "label", "label": "Indicator"}, {"key": "value", "label": "Value"}], report["summary"])
-    for section in report.get("sections", []):
+    for section in sections:
         if not section["rows"]:
             continue
         doc.add_heading(section["title"], level=2)
@@ -309,6 +442,16 @@ def to_docx(report: dict) -> bytes:
         _docx_table(doc, section["columns"], rows[:2000], section.get("totals"))
         if len(rows) > 2000:
             doc.add_paragraph(f"Showing first 2000 of {len(rows)} rows. Use the Excel export for the full list.")
+    for t in report.get("tree") or []:
+        doc.add_heading(f"Taluka: {t['name']} ({_counts(t)})", level=1)
+        for v in t["villages"]:
+            doc.add_heading(f"Village: {v['name']} ({_counts(v) or 'no records'})", level=2)
+            if v["activities"]:
+                _docx_table(doc, DAY_COLS, v["activities"])
+            for g in v["gats"]:
+                doc.add_heading(_gat_heading(g), level=3)
+                if g["members"]:
+                    _docx_table(doc, MEMBER_COLS, member_rows(g))
     if report.get("notes"):
         doc.add_heading("Notes", level=2)
         for note in report["notes"]:
@@ -362,6 +505,7 @@ def event_report(ev: dict, fmt: str) -> tuple[bytes, str, str]:
         {"label": "Event", "value": ev["title"]},
         {"label": "Type", "value": ev["event_type"]},
         {"label": "Village", "value": (ev.get("village") or {}).get("name")},
+        {"label": "Gat", "value": ev.get("gat_names")},
         {"label": "Location", "value": ev.get("location_name")},
         {"label": "Date", "value": ev["local_date"]},
         {"label": "Time", "value": f"{ev.get('start_time') or ''} - {ev.get('end_time') or ''}"},

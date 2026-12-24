@@ -184,7 +184,7 @@ async def providers_status(db: Db, _: Stakeholder):
         {"service": "sms", "configured": bool(sms) and sms_name != "console", "source": "provider_list" if sms else None,
          "provider": sms_name,
          "detail": "Messages are only logged, not sent" if sms_name == "console"
-         else None if sms else "No active SMS provider: family reminders are recorded as skipped"},
+         else None if sms else "No active SMS provider: test messages are recorded as skipped"},
         {"service": "email", "configured": settings.smtp_configured, "source": "server",
          "provider": "smtp" if settings.smtp_configured else None, "detail": None},
         {"service": "push", "configured": settings.push_configured, "source": "server",

@@ -64,14 +64,6 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
         "contact": {"required": ["name", "mobile"], "rules": {"mobile": {"pattern": r"^[6-9]\d{9}$"}}},
     },
     "permissions": {"volunteer": DEFAULT_VOLUNTEER_PERMISSIONS},
-    "messaging": {
-        # SMS reminders to invited girls/families for events flagged notify_participants.
-        "participant_reminders_enabled": True,
-        "participant_reminder_template": (
-            "नमस्कार, {date} रोजी {time} वाजता {place} येथे '{title}' कार्यक्रम आहे. "
-            "कृपया उपस्थित रहा. - किशोरी विकास कार्यक्रम"
-        ),
-    },
     "report_sharing": {
         # Reports can be shared with registered users, plus these external addresses (e.g. donors).
         "allowed_external_emails": [],

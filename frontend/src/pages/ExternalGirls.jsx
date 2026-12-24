@@ -36,7 +36,7 @@ import { t } from '../lib/i18n'
 const EDUCATION_OPTIONS = [
   { value: 'in_school', label: 'In School (शाळेत)' },
   { value: 'in_college', label: 'In College (महाविद्यालयात)' },
-  { value: 'dropout', label: 'Dropout (शाळाबाह्य)' },
+  { value: 'dropout', label: 'Dropout (शाळा सोडली)' },
   { value: 'working', label: 'Working (कामकरी)' },
   { value: 'other', label: 'Other (इतर)' },
 ]
@@ -197,7 +197,7 @@ function ExternalGirlModal({ girl, onClose, onSaved }) {
           <Select
             options={[
               { value: 'active', label: t('Active (सक्रिय)') },
-              { value: 'follow_up', label: t('Needs Follow-up (पाठपुरावा आवश्यक)') },
+              { value: 'follow_up', label: t('Needs Follow-up (फॉलो-अप आवश्यक)') },
               { value: 'closed', label: t('Closed / Inactive (बंद)') },
             ]}
             value={f.status}
@@ -423,7 +423,7 @@ export default function ExternalGirls() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={t('External girls (बाह्य किशोरी)')}
+        title={t('External girls (बाहेरच्या मुली)')}
         subtitle={t('Directory and records of girls and students outside regular village groups.')}
         actions={canWrite && (
           <Button
@@ -454,7 +454,7 @@ export default function ExternalGirls() {
             options={[
               { value: '', label: t('All statuses (सर्व स्थिती)') },
               { value: 'active', label: t('Active (सक्रिय)') },
-              { value: 'follow_up', label: t('Needs Follow-up (पाठपुरावा)') },
+              { value: 'follow_up', label: t('Needs Follow-up (फॉलो-अप)') },
               { value: 'closed', label: t('Closed (बंद)') },
             ]}
             value={statusFilter}

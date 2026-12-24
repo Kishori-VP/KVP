@@ -75,7 +75,6 @@ const SETTING_HELP = {
   anaemia_thresholds: 'Haemoglobin cut-offs (g/dL)',
   reporting: 'Expected daily reports and working days (Monday = 0)',
   validation_rules: 'Mandatory fields and validation rules per form',
-  messaging: 'SMS reminder text for event participants ({title} {date} {time} {place})',
   report_sharing: 'External email addresses allowed to receive reports',
   tai_targets: 'Default home-visit targets for each volunteer (Tai): per week and per month',
 }
@@ -85,7 +84,7 @@ const SETTING_TITLES = {
   target_thresholds: 'Target progress thresholds', escalation_rules: 'Case escalation rules',
   village_status: 'Village activity status', duplicate_matching: 'Duplicate girl detection', girl_id: 'Girl ID format',
   anaemia_thresholds: 'Anaemia thresholds', reporting: 'Daily report expectations', validation_rules: 'Form validation rules',
-  messaging: 'SMS reminder text', report_sharing: 'Report sharing', tai_targets: 'Volunteer (Tai) visit targets',
+  report_sharing: 'Report sharing', tai_targets: 'Volunteer (Tai) visit targets',
 }
 
 function SettingEditor({ k, value, onSaved }) {
@@ -162,7 +161,7 @@ function Permissions() {
 }
 
 const SERVICE_LABELS = {
-  ai_assistant: 'Ask AI (assistant)', sms: 'SMS (family reminders)', email: 'Email (scheduled reports)',
+  ai_assistant: 'Ask AI (assistant)', sms: 'SMS (test messages)', email: 'Email (scheduled reports)',
   push: 'Push notifications', scheduled_jobs: 'Automatic alerts & reminders',
 }
 

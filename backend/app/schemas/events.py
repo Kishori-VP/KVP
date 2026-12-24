@@ -25,7 +25,6 @@ class EventCreate(BaseModel):
     pre_checklist: list[str] | None = Field(None, description="Defaults from the event type if omitted")
     post_checklist: list[str] | None = None
     planned_budget: float | None = Field(None, ge=0)
-    notify_participants: bool = Field(False, description="SMS reminder to invited girls' families the day before")
     is_historical: bool = Field(False, description="Back-dated entry of a past event")
 
     @model_validator(mode="after")
@@ -48,7 +47,6 @@ class EventUpdate(BaseModel):
     expected_participants: int | None = Field(None, ge=0)
     group_ids: list[ObjectIdStr] | None = None
     planned_budget: float | None = Field(None, ge=0)
-    notify_participants: bool | None = None
     reschedule_reason: str | None = None
 
 
