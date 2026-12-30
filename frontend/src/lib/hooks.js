@@ -3,8 +3,22 @@ import { useSearchParams } from 'react-router-dom'
 import api, { clean, errorMessage } from './api'
 import { getLang } from './i18n'
 
+const SEARCH_DELAY = 300 // ms without a keystroke before a search is sent
+
+/** True when the search text (`q`) is what changed; typing also sends the list back to page 1. */
+function isTyping(before, after) {
+  const split = (key) => {
+    const { q = '', page: _page, ...rest } = JSON.parse(key)
+    return [q, JSON.stringify(rest)]
+  }
+  const [q1, rest1] = split(before)
+  const [q2, rest2] = split(after)
+  return q1 !== q2 && rest1 === rest2
+}
+
 /**
- * GET a resource and re-fetch when the url or params change.
+ * GET a resource and re-fetch when the url or params change. Typing in a search box (the `q`
+ * param) waits for a short pause, so a word sends one request instead of one per letter.
  * Returns { data, error, loading, reload, setData }.
  */
 export function useFetch(url, params = null, { enabled = true } = {}) {
@@ -29,9 +43,18 @@ export function useFetch(url, params = null, { enabled = true } = {}) {
     }
   }, [url, key, enabled])
 
+  const lastKey = useRef(key)
   useEffect(() => {
-    load()
-  }, [load])
+    const typing = isTyping(lastKey.current, key)
+    lastKey.current = key
+    if (!typing) {
+      load()
+      return
+    }
+    seq.current++ // an answer still on its way is for the previous text
+    const timer = setTimeout(load, SEARCH_DELAY)
+    return () => clearTimeout(timer)
+  }, [load, key])
 
   return { data, error, loading, reload: load, setData }
 }
