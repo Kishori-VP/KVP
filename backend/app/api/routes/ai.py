@@ -4,7 +4,7 @@ Indexing lives in app.services.ai_index. Every step here is bounded in time so a
 well inside the serverless function limit:
 - new and edited records are picked up from the change stream before answering,
 - retrieval uses Atlas Vector Search (with MongoDB text search as the fallback),
-- the Gemini call has a hard timeout and a single retry.
+- the Gemini call has a hard timeout, and moves on to a fallback model when one is overloaded.
 """
 from __future__ import annotations
 
@@ -56,23 +56,26 @@ async def _get_live_database_census(db, force_refresh: bool = False) -> str:
 
     try:
         # 1. Total counts across all key collections
-        v_count = await db[c.VILLAGES].count_documents({})
-        t_count = await db[c.TALUKAS].count_documents({})
-        g_count = await db[c.GIRLS].count_documents({})
-        grp_count = await db[c.GROUPS].count_documents({})
-        u_count = await db[c.USERS].count_documents({})
-        ev_count = await db[c.EVENTS].count_documents({"is_deleted": {"$ne": True}})
-        case_count = await db[c.CASES].count_documents({})
-        target_count = await db[c.TARGETS].count_documents({})
+        # Deleted records are only flagged, so leave them out here as every screen does.
+        live = {"is_deleted": {"$ne": True}}
+        v_count = await db[c.VILLAGES].count_documents(live)
+        t_count = await db[c.TALUKAS].count_documents(live)
+        g_count = await db[c.GIRLS].count_documents(live)
+        grp_count = await db[c.GROUPS].count_documents(live)
+        u_count = await db[c.USERS].count_documents(live)
+        ev_count = await db[c.EVENTS].count_documents(live)
+        case_count = await db[c.CASES].count_documents(live)
+        target_count = await db[c.TARGETS].count_documents(live)
 
         # 2. Taluka map
-        taluka_docs = await db[c.TALUKAS].find({}).to_list(length=100)
+        taluka_docs = await db[c.TALUKAS].find(live).to_list(length=100)
         talukas = {str(t["_id"]): t.get("name") or "Taluka" for t in taluka_docs}
 
         # 3. Girls per village
         girls_by_v: dict[str, int] = {}
         try:
             cur1 = await db[c.GIRLS].aggregate([
+                {"$match": live},
                 {"$group": {"_id": "$village_id", "count": {"$sum": 1}}}
             ])
             async for row in cur1:
@@ -85,6 +88,7 @@ async def _get_live_database_census(db, force_refresh: bool = False) -> str:
         groups_by_v: dict[str, int] = {}
         try:
             cur2 = await db[c.GROUPS].aggregate([
+                {"$match": live},
                 {"$group": {"_id": "$village_id", "count": {"$sum": 1}}}
             ])
             async for row in cur2:
@@ -94,7 +98,7 @@ async def _get_live_database_census(db, force_refresh: bool = False) -> str:
             log.debug("Groups per village aggregate skipped: %s", exc)
 
         # 5. Complete Village Directory
-        village_docs = await db[c.VILLAGES].find({}).sort([("name", 1)]).to_list(length=200)
+        village_docs = await db[c.VILLAGES].find(live).sort([("name", 1)]).to_list(length=200)
 
         lines = [
             "=== AUTHORITATIVE LIVE DATABASE CENSUS & DIRECTORY (OFFICIAL DATABASE TRUTH) ===",
@@ -288,33 +292,48 @@ async def _vector_ids(db: Db, query_vector: list[float]) -> list:
 
 
 CHAT_DEADLINE = 50.0  # seconds from the start of the request; the function limit is 60
-BUSY_RETRY_DELAYS = (2.0, 5.0)
+MODEL_TIMEOUT = 20.0  # longest wait for one model while another is left to try
+ROUND_PAUSE = 3.0  # pause before asking every model a second time
+SWITCH_MODEL_ON = {"busy", "quota", "model"}  # problems of one model; another may well answer
 
 
-async def _ask_model(chat_model, prompt: str, started: float):
-    """Ask the model, retrying a "busy" (503) answer twice with a pause, while time allows."""
-    for attempt in range(len(BUSY_RETRY_DELAYS) + 1):
-        remaining = CHAT_DEADLINE - (time.monotonic() - started)
-        if remaining < 5:
-            raise asyncio.TimeoutError
-        try:
-            return await asyncio.wait_for(chat_model.ainvoke(prompt), remaining)
-        except asyncio.TimeoutError:
-            raise
-        except Exception as exc:
-            if attempt == len(BUSY_RETRY_DELAYS) or ai_index.provider_error_kind(exc) != "busy":
-                raise
-            delay = BUSY_RETRY_DELAYS[attempt]
-            if CHAT_DEADLINE - (time.monotonic() - started) < delay + 8:
-                raise
-            log.warning("Gemini busy, retrying in %.0fs (attempt %d)", delay, attempt + 2)
-            await asyncio.sleep(delay)
+async def _ask_model(chat_models: list, prompt: str, started: float):
+    """Ask the models in order and return the first answer, going round twice while time allows.
+
+    Overloads and usage limits are per model, so moving on beats waiting for the same one.
+    """
+    last_error: Exception | None = None
+    for round_no in range(2):
+        if round_no:
+            if CHAT_DEADLINE - (time.monotonic() - started) < ROUND_PAUSE + 8:
+                break
+            await asyncio.sleep(ROUND_PAUSE)
+        for i, model in enumerate(chat_models):
+            remaining = CHAT_DEADLINE - (time.monotonic() - started)
+            if remaining < 5:
+                raise last_error or asyncio.TimeoutError
+            limit = min(MODEL_TIMEOUT, remaining) if i < len(chat_models) - 1 else remaining
+            name = getattr(model, "model", "?")
+            try:
+                return await asyncio.wait_for(model.ainvoke(prompt), limit)
+            except asyncio.TimeoutError as exc:
+                last_error = exc
+                log.warning("Gemini model %s gave no answer in %.0fs", name, limit)
+            except Exception as exc:
+                kind = ai_index.provider_error_kind(exc)
+                if kind not in SWITCH_MODEL_ON:
+                    raise
+                # A missing fallback must not hide that the main model was busy.
+                if last_error is None or kind != "model":
+                    last_error = exc
+                log.warning("Gemini model %s failed (%s): %s", name, kind, provider_error(exc)[:200])
+    raise last_error or asyncio.TimeoutError
 
 
 @router.post("/chat")
 async def chat(body: ChatRequest, db: Db, _: Stakeholder):
     started = time.monotonic()
-    chat_model, embeddings = get_models()
+    chat_models, embeddings = get_models()
     index = db[c.AI_KNOWLEDGE_CHUNKS]
 
     # 0. Pick up anything added or edited since the last sync, so answers include it.
@@ -432,7 +451,7 @@ Do not add a Sources section; sources are provided separately by the application
     try:
         # Fill in a few missing embeddings while the model writes its answer.
         backfill = asyncio.create_task(asyncio.wait_for(ai_index.backfill_embeddings(db, max_chunks=3), remaining))
-        response = await _ask_model(chat_model, prompt, started)
+        response = await _ask_model(chat_models, prompt, started)
         with contextlib.suppress(Exception):
             await asyncio.wait_for(backfill, 3)
         answer = _extract_text(response.content)
