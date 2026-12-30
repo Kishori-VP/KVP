@@ -84,12 +84,8 @@ async def programme_summary(db, start, end, period, scope):
     upto = min(end, today_local())
     prev_s, prev_e = previous_period(period, start) if period != "custom" else (start - (end - start) - timedelta(days=1), start - timedelta(days=1))
     vids = [v["_id"] for v in scope["villages"]]
-    cur, prev = defaultdict(int), defaultdict(int)
-    for vid in vids:
-        for k, v in (await metrics.activity_summary(db, None, vid, start, upto)).items():
-            cur[k] += v
-        for k, v in (await metrics.activity_summary(db, None, vid, prev_s, prev_e)).items():
-            prev[k] += v
+    cur = await metrics.activity_totals(db, vids, start, upto)
+    prev = await metrics.activity_totals(db, vids, prev_s, prev_e)
     ls, le = local_day_bounds(start, end)
     girls = await db[c.GIRLS].count_documents({"village_id": {"$in": vids}, "is_deleted": {"$ne": True}})
     labels = {"home_visits": "Home visits", "group_meetings": "Group meetings", "events": "Events conducted",
@@ -116,15 +112,19 @@ async def _village_rows(db, villages, start, end) -> list[dict]:
     upto = min(end, today_local())
     statuses = await activity.village_activity_status(db)
     taluka_names = {t["_id"]: t["name"] async for t in db[c.TALUKAS].find({}, {"name": 1})}
+    vids = [v["_id"] for v in villages]
+    work = await metrics.activity_summaries(db, "village", vids, start, upto)
+    girls = await metrics.count_by(db, c.GIRLS, "village_id", vids, {"is_deleted": {"$ne": True}})
+    groups = await metrics.count_by(db, c.GROUPS, "village_id", vids, {"group_type": "kishori", "is_active": True})
+    cases = await metrics.count_by(db, c.CASES, "village_id", vids, {"status": {"$in": OPEN_CASE_STATUSES}})
     rows = []
     for v in villages:
-        m = await metrics.activity_summary(db, None, v["_id"], start, upto)
         rows.append({
             "village": v["name"], "village_mr": v.get("name_mr"), "taluka": taluka_names.get(v["taluka_id"]),
-            "girls": await db[c.GIRLS].count_documents({"village_id": v["_id"], "is_deleted": {"$ne": True}}),
-            "groups": await db[c.GROUPS].count_documents({"village_id": v["_id"], "group_type": "kishori", "is_active": True}),
-            **m,
-            "open_cases": await db[c.CASES].count_documents({"village_id": v["_id"], "status": {"$in": OPEN_CASE_STATUSES}}),
+            "girls": girls.get(v["_id"], 0),
+            "groups": groups.get(v["_id"], 0),
+            **work[v["_id"]],
+            "open_cases": cases.get(v["_id"], 0),
             "activity_status": statuses.get(v["_id"], {}).get("status"),
         })
     return rows
@@ -229,23 +229,19 @@ async def home_visits_report(db, start, end, period, scope):
     vnames = {v["_id"]: v["name"] for v in scope["villages"]}
     users = {u["_id"]: u["name"] async for u in db[c.USERS].find({}, {"name": 1})}
     s, e = day_range(start, end)
+    visits = await db[c.HOME_VISITS].find(
+        {"village_id": {"$in": vids}, "visit_date": {"$gte": s, "$lt": e}}).sort("visit_date", 1).to_list()
+    girl_names = {g["_id"]: g.get("name") or g.get("name_en") or g.get("girl_code") async for g in db[c.GIRLS].find(
+        {"_id": {"$in": list({g for h in visits for g in h.get("girl_ids", [])})}}, {"girl_code": 1, "name": 1, "name_en": 1})}
     rows = []
-    async for h in db[c.HOME_VISITS].find({"village_id": {"$in": vids}, "visit_date": {"$gte": s, "$lt": e}}).sort("visit_date", 1):
-        names = [
-            g.get("name") or g.get("name_en") or g.get("girl_code")
-            async for g in db[c.GIRLS].find(
-                {"_id": {"$in": h.get("girl_ids", [])}},
-                {"girl_code": 1, "name": 1, "name_en": 1},
-            )
-        ]
+    for h in visits:
+        names = [girl_names[g] for g in sorted(set(h.get("girl_ids", []))) if g in girl_names]
         risks = [k for k, v in (h.get("risk_indicators") or {}).items() if v is True]
         rows.append({"date": h["visit_date"].date(), "volunteer": users.get(h["volunteer_id"]), "village": vnames.get(h["village_id"]),
                      "status": h["status"], "purpose": h["purpose"], "girls": names, "risks": risks,
                      "observations": (h.get("observations") or "")[:200], "gps": "Yes" if h.get("gps") else "No"})
-    per_village = []
-    upto = min(end, today_local())
-    for v in scope["villages"]:
-        per_village.append({"village": v["name"], "home_visits": await metrics.home_visits(db, None, v["_id"], start, upto)})
+    counts = await metrics.home_visits_by(db, "village", vids, start, min(end, today_local()))
+    per_village = [{"village": v["name"], "home_visits": counts[v["_id"]]} for v in scope["villages"]]
     return {"summary": [{"label": "Visit records", "value": len(rows)},
                         {"label": "Completed", "value": sum(1 for r in rows if r["status"] == "completed")},
                         {"label": "Planned", "value": sum(1 for r in rows if r["status"] == "planned")},
@@ -262,16 +258,18 @@ async def home_visits_report(db, start, end, period, scope):
 
 
 async def beneficiary_coverage(db, start, end, period, scope):
-    upto = min(end, today_local())
+    vids = [v["_id"] for v in scope["villages"]]
+    live = {"is_deleted": {"$ne": True}}
+    work = await metrics.activity_summaries(db, "village", vids, start, min(end, today_local()))
+    totals = await metrics.count_by(db, c.GIRLS, "village_id", vids, live)
+    evers = await metrics.count_by(db, c.GIRLS, "village_id", vids, {**live, "last_participation_at": {"$ne": None}})
+    no_groups = await metrics.count_by(db, c.GIRLS, "village_id", vids, {**live, "group_id": None})
     rows = []
     for v in scope["villages"]:
-        total = await db[c.GIRLS].count_documents({"village_id": v["_id"], "is_deleted": {"$ne": True}})
-        reached = await metrics.girls_covered_ids(db, None, v["_id"], start, upto)
-        ever = await db[c.GIRLS].count_documents({"village_id": v["_id"], "is_deleted": {"$ne": True},
-                                                  "last_participation_at": {"$ne": None}})
-        no_group = await db[c.GIRLS].count_documents({"village_id": v["_id"], "is_deleted": {"$ne": True}, "group_id": None})
-        rows.append({"village": v["name"], "girls": total, "reached_in_period": len(reached),
-                     "coverage_pct": round(100 * len(reached) / total, 1) if total else None,
+        total, ever, no_group = (x.get(v["_id"], 0) for x in (totals, evers, no_groups))
+        reached = work[v["_id"]]["girls_covered"]
+        rows.append({"village": v["name"], "girls": total, "reached_in_period": reached,
+                     "coverage_pct": round(100 * reached / total, 1) if total else None,
                      "ever_participated": ever, "never_participated": total - ever, "not_in_group": no_group})
     t = _totals(rows, ["girls", "reached_in_period", "ever_participated", "never_participated", "not_in_group"])
     t["coverage_pct"] = round(100 * t["reached_in_period"] / t["girls"], 1) if t["girls"] else None
@@ -347,10 +345,7 @@ async def past_vs_upcoming(db, start, end, period, scope):
     else:
         n_s, n_e = next_period(period, end)
     upto = min(end, today_local())
-    past = defaultdict(int)
-    for vid in vids:
-        for k, v in (await metrics.activity_summary(db, None, vid, start, upto)).items():
-            past[k] += v
+    past = await metrics.activity_totals(db, vids, start, upto)
     nls, nle = local_day_bounds(n_s, n_e)
     upcoming_events = await db[c.EVENTS].count_documents({"village_id": {"$in": vids}, "status": "scheduled", "start_at": {"$gte": nls, "$lt": nle}})
     upcoming_visits = await db[c.HOME_VISITS].count_documents({"village_id": {"$in": vids}, "status": "planned",
