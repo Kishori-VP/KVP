@@ -61,14 +61,9 @@ async def summary(
     talukas = await db[c.VILLAGES].distinct("taluka_id", village_q)
     ls, le = local_day_bounds(start, end)
     now = utcnow()
-    act = await metrics.activity_summary(db, None, None, start, upto) if vids is None else None
-    if act is None:
-        # Sum per village when a scope is applied.
-        act = {}
-        for vid in vids:
-            part = await metrics.activity_summary(db, None, vid, start, upto)
-            for k, v in part.items():
-                act[k] = act.get(k, 0) + v
+    # Added up per village when a scope is applied.
+    act = await metrics.activity_summary(db, None, None, start, upto) if vids is None \
+        else await metrics.activity_totals(db, vids, start, upto)
     return {
         "period": period, "start": start, "end": end,
         "girls_enrolled": await db[c.GIRLS].count_documents({**girl_match, "enrollment.status": "active"}),
@@ -162,6 +157,7 @@ async def village_status(db: Db, _: Stakeholder, taluka_id: ObjectIdStr | None =
     ]):
         vols[str(row["_id"])] = row["n"]
     month_start, _e = period_bounds("monthly")
+    visits = await metrics.home_visits_by(db, "village", ids, month_start, today_local())
     rows = []
     for v in villages:
         st = statuses.get(v["_id"], {"status": "no_recent_activity", "last_activity": None, "days_since": None})
@@ -170,7 +166,7 @@ async def village_status(db: Db, _: Stakeholder, taluka_id: ObjectIdStr | None =
             "location": v.get("location"), **serialize(st),
             "girls": girls.get(str(v["_id"]), 0), "open_cases": open_cases.get(str(v["_id"]), 0),
             "volunteers": vols.get(str(v["_id"]), 0),
-            "home_visits_this_month": await metrics.home_visits(db, None, v["_id"], month_start, today_local()),
+            "home_visits_this_month": visits[v["_id"]],
         })
     counts: dict = {"on_track": 0, "delayed": 0, "no_recent_activity": 0}
     for r in rows:
@@ -279,10 +275,8 @@ async def drilldown(
     async def village_metrics(vids: list) -> dict:
         girls = await db[c.GIRLS].count_documents({"village_id": {"$in": vids}, "is_deleted": {"$ne": True}})
         cases = await db[c.CASES].count_documents({"village_id": {"$in": vids}, "status": {"$in": OPEN_CASE_STATUSES}})
-        visits = 0
-        for vid in vids:
-            visits += await metrics.home_visits(db, None, vid, start, upto)
-        return {"girls": girls, "open_cases": cases, "home_visits": visits}
+        visits = await metrics.home_visits_by(db, "village", vids, start, upto)
+        return {"girls": girls, "open_cases": cases, "home_visits": sum(visits.values())}
 
     rows = []
     if level == "district":
@@ -300,12 +294,23 @@ async def drilldown(
     elif level == "village":
         # Active villages only, the same set the headline "Villages" tile counts.
         q = {"status": "active", **({"taluka_id": oid(parent_id)} if parent_id else {})}
-        async for v in db[c.VILLAGES].find(q).sort("name", 1):
-            rows.append({"id": str(v["_id"]), "name": v["name"], "name_mr": v.get("name_mr"),
-                         "groups": await db[c.GROUPS].count_documents({"village_id": v["_id"], "group_type": "kishori", "is_active": True}),
-                         "volunteers": await db[c.USERS].count_documents(field_workers({"village_ids": v["_id"], "is_active": True})),
-                         "activity_status": statuses.get(v["_id"], {}).get("status"),
-                         **await village_metrics([v["_id"]]), "next_level": "group|volunteer"})
+        villages = await db[c.VILLAGES].find(q).sort("name", 1).to_list()
+        vids = [v["_id"] for v in villages]
+        groups = await metrics.count_by(db, c.GROUPS, "village_id", vids, {"group_type": "kishori", "is_active": True})
+        girls = await metrics.count_by(db, c.GIRLS, "village_id", vids, {"is_deleted": {"$ne": True}})
+        cases = await metrics.count_by(db, c.CASES, "village_id", vids, {"status": {"$in": OPEN_CASE_STATUSES}})
+        visits = await metrics.home_visits_by(db, "village", vids, start, upto)
+        volunteers: dict = {}
+        async for u in db[c.USERS].find(field_workers({"village_ids": {"$in": vids}, "is_active": True}), {"village_ids": 1}):
+            for vid in set(u["village_ids"]):
+                volunteers[vid] = volunteers.get(vid, 0) + 1
+        for v in villages:
+            vid = v["_id"]
+            rows.append({"id": str(vid), "name": v["name"], "name_mr": v.get("name_mr"),
+                         "groups": groups.get(vid, 0), "volunteers": volunteers.get(vid, 0),
+                         "activity_status": statuses.get(vid, {}).get("status"),
+                         "girls": girls.get(vid, 0), "open_cases": cases.get(vid, 0), "home_visits": visits[vid],
+                         "next_level": "group|volunteer"})
     elif level == "group":
         if not parent_id:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "parent_id (village id) is required")
@@ -321,10 +326,12 @@ async def drilldown(
         q: dict = field_workers({"is_active": True})
         if parent_id:
             q["village_ids"] = oid(parent_id)
-        async for u in db[c.USERS].find(q).sort("name", 1):
-            # Within a village drill-down, count only that village's work.
-            summary_ = await metrics.activity_summary(db, u["_id"], oid(parent_id) if parent_id else None, start, upto)
-            rows.append({"id": str(u["_id"]), "name": u["name"], "village_id": str(u.get("village_id")), **summary_,
+        users = await db[c.USERS].find(q).sort("name", 1).to_list()
+        # Within a village drill-down, count only that village's work.
+        work = await metrics.activity_summaries(db, "volunteer", [u["_id"] for u in users], start, upto,
+                                                village_id=oid(parent_id))
+        for u in users:
+            rows.append({"id": str(u["_id"]), "name": u["name"], "village_id": str(u.get("village_id")), **work[u["_id"]],
                          "next_level": "girl"})
     elif level == "girl":
         if not parent_id:

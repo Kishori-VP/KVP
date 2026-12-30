@@ -14,6 +14,7 @@ from bson import ObjectId
 from cryptography.hazmat.primitives import serialization
 from pymongo.asynchronous.database import AsyncDatabase
 from pywebpush import WebPushException, webpush
+from requests import RequestException
 
 from app.core.config import settings
 from app.db import collections as c
@@ -44,10 +45,13 @@ def _send(subscription: dict, payload: str) -> int | None:
             vapid_private_key=settings.vapid_private_key,
             vapid_claims={"sub": settings.vapid_subject},
             ttl=24 * 3600,
+            timeout=10,
         )
         return None
     except WebPushException as exc:
         return exc.response.status_code if exc.response is not None else 0
+    except RequestException:  # push service unreachable or timed out: the other devices still get theirs
+        return 0
 
 
 async def send_to_user(db: AsyncDatabase, user_id: ObjectId, payload: dict) -> int:

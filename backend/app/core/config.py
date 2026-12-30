@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     # Gemini RAG assistant (Stakeholder-only). Keep keys in backend/.env, never frontend/.env.
     gemini_api_key: str = ""
     gemini_chat_model: str = "gemini-3.5-flash-lite"
+    # Tried in this order when the main chat model is overloaded, over its limit or retired (comma-separated).
+    gemini_fallback_models: str = "gemini-3.1-flash-lite,gemini-3.5-flash"
     gemini_embedding_model: str = "models/gemini-embedding-001"
 
     # Optional SMTP configuration for scheduled report emails
@@ -89,6 +91,12 @@ class Settings(BaseSettings):
             for origin in self.cors_origins.split(",")
             if origin.strip()
         ]
+
+    @property
+    def gemini_chat_models(self) -> List[str]:
+        """The main chat model followed by the fallbacks, without repeats."""
+        names = [self.gemini_chat_model, *self.gemini_fallback_models.split(",")]
+        return list(dict.fromkeys(n.strip() for n in names if n.strip()))
 
     @property
     def push_configured(self) -> bool:

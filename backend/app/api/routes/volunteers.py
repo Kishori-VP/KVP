@@ -76,11 +76,14 @@ async def list_volunteers(
         {"_id": {"$in": list({g for v in vols for g in v.get("group_ids", [])})}}, {"name": 1, "name_en": 1}).to_list()}
     today = today_local()
     month_start, month_end = period_bounds("monthly", today)
+    vol_ids = [v["_id"] for v in vols]
+    open_cases = await metrics.count_by(db, c.CASES, "assigned_to", vol_ids, {"status": {"$in": OPEN_CASE_STATUSES}})
+    visits = await metrics.home_visits_by(db, "volunteer", vol_ids, month_start, today)
+    last_reports = {r["_id"]: r["at"] async for r in await db[c.ACTIVITY_REPORTS].aggregate([
+        {"$match": {"volunteer_id": {"$in": vol_ids}}}, {"$group": {"_id": "$volunteer_id", "at": {"$max": "$report_date"}}}])}
     out = []
     for v in vols:
-        open_cases = await db[c.CASES].count_documents({"assigned_to": v["_id"], "status": {"$in": OPEN_CASE_STATUSES}})
-        visits = await metrics.home_visits(db, v["_id"], None, month_start, today)
-        last_report = await db[c.ACTIVITY_REPORTS].find_one({"volunteer_id": v["_id"]}, sort=[("report_date", -1)])
+        last_report = last_reports.get(v["_id"])
         out.append({
             **serialize(v),
             "village_name": _village_label(v, villages),
@@ -88,9 +91,9 @@ async def list_volunteers(
             "village_ids": [str(x) for x in user_village_ids(v)],
             "groups": [{"id": str(g), "name": group_docs.get(g, {}).get("name"), "name_en": group_docs.get(g, {}).get("name_en")}
                        for g in v.get("group_ids", [])],
-            "home_visits_this_month": visits,
-            "open_cases": open_cases,
-            "last_report_date": last_report["report_date"].date() if last_report else None,
+            "home_visits_this_month": visits[v["_id"]],
+            "open_cases": open_cases.get(v["_id"], 0),
+            "last_report_date": last_report.date() if last_report else None,
         })
     return out
 
@@ -111,6 +114,7 @@ async def performance(
     vols = await db[c.USERS].find(vq).sort("name", 1).to_list()
     villages = await _village_names(db, vols)
     thresholds = await get_setting(db, "target_thresholds")
+    work = await metrics.activity_summaries(db, "volunteer", [v["_id"] for v in vols], start, min(end, today_local()))
     rows = []
     for v in vols:
         targets = await db[c.TARGETS].find({
@@ -119,14 +123,13 @@ async def performance(
         }).to_list()
         enriched = await with_progress(db, targets, thresholds)
         pcts = [min(t["progress"]["progress_pct"], 100) for t in enriched]
-        summary = await metrics.activity_summary(db, v["_id"], None, start, min(end, today_local()))
         rows.append({
             "volunteer_id": str(v["_id"]),
             "name": v["name"],
             "village_id": str(v["village_id"]) if v.get("village_id") else None,
             "village_name": _village_label(v, villages),
             "village_names": [villages[vid] for vid in user_village_ids(v) if vid in villages],
-            "activity": summary,
+            "activity": work[v["_id"]],
             "targets": [{"id": str(t["_id"]), "title": t["title"], "target_type": t["target_type"],
                          "target_value": t["target_value"], **t["progress"]} for t in enriched],
             "target_count": len(enriched),

@@ -85,14 +85,14 @@ _cached: dict[str, Any] = {}
 
 
 def get_models():
-    """Return (chat model, embedding model), cached per process."""
+    """Return (chat models in the order to try them, embedding model), cached per process."""
     api_key = settings.gemini_api_key.strip()
     if not api_key:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "AI is not configured. Set GEMINI_API_KEY in backend/.env and restart the backend.",
         )
-    key = (api_key, settings.gemini_chat_model, settings.gemini_embedding_model)
+    key = (api_key, tuple(settings.gemini_chat_models), settings.gemini_embedding_model)
     if _cached.get("key") == key:
         return _cached["chat"], _cached["embed"]
     try:
@@ -102,7 +102,8 @@ def get_models():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                             "AI dependencies are missing. Install backend/requirements.txt.") from exc
     # One retry only: the default (6 retries with back-off) turns a rate limit into a request timeout.
-    chat = ChatGoogleGenerativeAI(model=settings.gemini_chat_model, google_api_key=api_key, max_retries=1, timeout=40)
+    chat = [ChatGoogleGenerativeAI(model=name, google_api_key=api_key, max_retries=1, timeout=40)
+            for name in settings.gemini_chat_models]
     embed = GoogleGenerativeAIEmbeddings(model=settings.gemini_embedding_model, google_api_key=api_key,
                                          output_dimensionality=EMBED_DIM)
     _cached.update(key=key, chat=chat, embed=embed)
@@ -117,14 +118,19 @@ def provider_error(exc: Exception) -> str:
 
 
 def provider_error_kind(exc: Exception) -> str:
-    """'busy' (overloaded / 503), 'quota' (rate or usage limit / 429), 'auth' (bad key or model), or 'other'."""
+    """'busy' (overloaded / 503, 504), 'quota' (rate or usage limit / 429), 'auth' (bad key),
+    'model' (unknown or retired model / 404), or 'other'."""
     text = provider_error(exc).lower()
     code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-    if code == 503 or any(s in text for s in ("503", "unavailable", "overloaded", "high demand", "try again later")):
-        return "busy"
-    if code == 429 or any(s in text for s in ("429", "resource_exhausted", "quota", "rate limit")):
+    # Quota first: its message carries a retry delay whose digits can look like another status code.
+    if code == 429 or any(s in text for s in ("429 ", "resource_exhausted", "quota", "rate limit")):
         return "quota"
-    if code in (401, 403, 404) or any(s in text for s in ("api key", "permission_denied", "not found for api version")):
+    if code in (503, 504) or any(s in text for s in ("503 ", "unavailable", "overloaded", "high demand",
+                                                     "try again later", "deadline_exceeded")):
+        return "busy"
+    if code == 404 or any(s in text for s in ("404 not_found", "not found for api version", "no longer available")):
+        return "model"
+    if code in (401, 403) or any(s in text for s in ("api key", "permission_denied")):
         return "auth"
     return "other"
 
@@ -133,6 +139,7 @@ PROVIDER_MESSAGES = {
     "busy": "The AI service is very busy right now. Please try again in a minute.",
     "quota": "The AI usage limit has been reached for now. Please try again later.",
     "auth": "Ask AI is not set up correctly (API key or model name). Please tell the Super Admin.",
+    "model": "Ask AI is not set up correctly (API key or model name). Please tell the Super Admin.",
     "other": "Ask AI could not answer right now. Please try again.",
 }
 
